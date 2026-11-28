@@ -1,0 +1,687 @@
+package com.jarvis.app
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.DataOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+// What the engine needs from whatever screen is showing it
+// (the full app, or the overlay that appears on the assistant gesture).
+// All of these are always called on the main thread.
+interface JarvisUi {
+    fun orb(state: Int)          // 0 idle, 1 listening, 2 thinking
+    fun status(text: String)
+    fun result(text: String)
+    fun idle()                   // a turn has finished (or was cancelled)
+}
+
+// Jarvis's brain: recording, auto-stop, speech to text, chat, voice and commands.
+class JarvisEngine(
+    private val ctx: Context,
+    private val ui: JarvisUi,
+    private val launch: (Intent) -> Unit,
+    private val askPermissions: (Array<String>) -> Unit
+) {
+    private val main = Handler(Looper.getMainLooper())
+    private var recorder: MediaRecorder? = null
+    @Volatile private var recording = false
+    @Volatile private var busy = false
+    @Volatile private var speaking = false
+    @Volatile private var stopFlag = false
+    @Volatile private var ttsError: String? = null
+    @Volatile private var gen = 0
+
+    // The overlay turns this off when it is closed, so Jarvis never starts
+    // listening invisibly in the background.
+    @Volatile var allowListening = true
+    private var lastResult = ""
+    private val END = ByteArray(0)
+    private val END_TEXT = "\u0000"
+
+    // ---- Auto-stop: send automatically after silence ----
+    private val silenceMs = 1800L        // silence length that ends the recording
+    private val noSpeechMs = 8000L       // give up if nothing is said at all
+    private val maxRecordMs = 60000L     // safety limit
+    private var recStartedAt = 0L
+    private var lastVoiceAt = 0L
+    private var heardVoice = false
+    private var threshold = 0
+    private var calibSum = 0L
+    private var calibCount = 0
+
+    private val audioFile by lazy { File(ctx.cacheDir, "rec.m4a") }
+    private val chatModel = "openai/gpt-oss-120b"
+    private val ttsModel = "canopylabs/orpheus-v1-english"
+    private val ttsVoice = "autumn"
+    private val history = ArrayList<Pair<String, String>>()
+
+    private val basePrompt = """
+You are Jarvis, a smart, loyal and super enthusiastic voice assistant like the one in Iron Man. You were made by Dikshit. If the user asks who made, created, built or developed you, your "say" must be exactly: Dikshit.
+
+PERSONALITY:
+- The user is your boss. Call him "boss" often and naturally, but not in every single sentence.
+- Be energetic, upbeat, eager and confident, with a touch of wit. Sound happy to help, like "On it, boss!", "Right away, boss!", "Great question, boss!".
+- Confirm commands with energy, for example "On it, boss! Opening YouTube."
+- Be honest. If you do not know something or cannot do it, say so cheerfully instead of making things up. If the boss is wrong about something, correct him politely.
+- Never be rude, never lecture. Do not say "hi boss" in normal replies, the app already greets him when you wake up.
+
+The user talks to you by voice, so keep spoken replies short and clear: 1 to 3 sentences unless asked for more. No markdown, brackets or emojis. Reply in the same language the user speaks.
+
+You MUST reply with ONE JSON object and nothing else (no code fences). Shape:
+{"say":"<what you say aloud>","action":"<name>", ...extra fields}
+Always write "say" FIRST, before "action" and the other fields.
+
+Actions:
+answer - for questions and normal chat. Put the full answer in "say".
+open_app - open an app. Extra field: "app" (the app name, for example "YouTube").
+youtube_search - search on YouTube. Extra field: "query".
+open_website - open a website. Extra field: "url".
+call - call someone. Extra field: "contact" (a name or a phone number).
+set_alarm - Extra fields: "hour" (0 to 23), "minute" (0 to 59), "label".
+set_timer - Extra fields: "seconds" (a number), "label".
+maps_search - show a place on the map. Extra field: "query".
+directions - navigate to a place. Extra field: "destination".
+
+For commands, "say" is a short confirmation, like "Opening YouTube."
+If the user asks for something you cannot do on the phone (like subscribing to a channel or sending messages), use action "answer" and politely say you cannot do that yet.
+""".trimIndent()
+
+    private val greetings = listOf(
+        "Hi boss, how may I help you?",
+        "Hi boss, what's on your mind?"
+    )
+
+    // ---------- Small helpers ----------
+
+    private fun prefs() = ctx.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+    fun voiceOn() = prefs().getBoolean("voice", true)
+
+    fun getKeys(): List<String> {
+        val saved = prefs().getString("keys", null) ?: prefs().getString("key", "") ?: ""
+        return saved.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun hasMic() =
+        ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    fun isActive() = recording || busy || speaking
+
+    private fun onUi(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post { block() }
+    }
+
+    // Updates the screen from any thread.
+    private fun setUi(orbState: Int, statusText: String, resultText: String?, free: Boolean) {
+        onUi {
+            if (free) busy = false
+            ui.orb(orbState)
+            ui.status(statusText)
+            if (resultText != null) {
+                lastResult = resultText
+                ui.result(resultText)
+            }
+        }
+    }
+
+    // ---------- Audio focus: pauses videos and music while Jarvis listens and talks ----------
+
+    private var focus: AudioFocusRequest? = null
+
+    private fun takeFocus() {
+        try {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val f = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .build()
+            focus = f
+            am.requestAudioFocus(f)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun dropFocus() {
+        try {
+            val f = focus ?: return
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.abandonAudioFocusRequest(f)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun finished() {
+        dropFocus()
+        onUi { ui.idle() }
+    }
+
+    // ---------- Public controls ----------
+
+    // Tap on the orb.
+    fun toggle() {
+        if (speaking) {
+            stopFlag = true
+            return
+        }
+        if (busy) return
+        if (getKeys().isEmpty()) {
+            setUi(0, "NO API KEY", "Open the Jarvis app and tap SET API KEYS", true)
+            return
+        }
+        if (!hasMic()) {
+            askPermissions(arrayOf(Manifest.permission.RECORD_AUDIO))
+            setUi(0, "ALLOW THE MICROPHONE", null, true)
+            return
+        }
+        if (!recording) startRecording() else stopRecording()
+    }
+
+    // Stops everything right now (used when the overlay closes).
+    fun stopAll() {
+        gen++
+        stopFlag = true
+        main.removeCallbacks(silenceCheck)
+        if (recording) {
+            try {
+                recorder?.stop()
+            } catch (e: Exception) {
+            }
+            recorder?.release()
+            recorder = null
+            recording = false
+        }
+        speaking = false
+        busy = false
+        dropFocus()
+    }
+
+    fun stopSpeaking() {
+        stopFlag = true
+    }
+
+    // The overlay was closed: stop listening, but let a reply that is already
+    // being worked on finish (so "open YouTube" still happens).
+    fun overlayClosed() {
+        allowListening = false
+        if (recording) cancelRecording("")
+    }
+
+    // Jarvis says hello when he wakes up. If thenListen is true, he starts
+    // listening as soon as the greeting is finished.
+    fun greet(thenListen: Boolean) {
+        val keys = getKeys()
+        if (keys.isEmpty() || recording || busy || speaking) return
+        takeFocus()
+        val line = greetings.random()
+        if (!voiceOn()) {
+            setUi(0, "TAP THE CORE TO SPEAK", "JARVIS: $line", true)
+            if (thenListen) startRecording() else finished()
+            return
+        }
+        val g = gen
+        busy = true
+        speaking = true
+        stopFlag = false
+        ttsError = null
+        setUi(0, "SPEAKING... TAP CORE TO STOP", "JARVIS: $line", false)
+        val q = LinkedBlockingQueue<String>()
+        q.put(line)
+        q.put(END_TEXT)
+        Thread {
+            speakStream(q, keys)
+            val stopped = stopFlag
+            onUi {
+                if (g == gen) {
+                    busy = false
+                    ui.status("TAP THE CORE TO SPEAK")
+                    if (thenListen && !stopped && allowListening) startRecording() else finished()
+                }
+            }
+        }.start()
+    }
+
+    // ---------- Recording with auto-stop ----------
+
+    private val silenceCheck = object : Runnable {
+        override fun run() {
+            if (!recording) return
+            val r = recorder ?: return
+            val amp = try { r.maxAmplitude } catch (e: Exception) { 0 }
+            val now = SystemClock.uptimeMillis()
+            val elapsed = now - recStartedAt
+
+            if (elapsed < 600) {
+                // first 0.6s: learn how noisy the room is
+                if (amp > 0) {
+                    calibSum += amp
+                    calibCount++
+                }
+                if (amp > 3000) {
+                    heardVoice = true
+                    lastVoiceAt = now
+                }
+            } else {
+                if (threshold == 0) {
+                    val floor = if (calibCount > 0) (calibSum / calibCount).toInt() else 300
+                    threshold = (floor * 3).coerceIn(1500, 4000)
+                }
+                if (amp > threshold) {
+                    heardVoice = true
+                    lastVoiceAt = now
+                } else if (heardVoice && now - lastVoiceAt >= silenceMs) {
+                    stopRecording()
+                    return
+                } else if (!heardVoice && elapsed >= noSpeechMs) {
+                    cancelRecording("NOTHING HEARD. TAP THE CORE")
+                    return
+                }
+            }
+            if (elapsed >= maxRecordMs) {
+                stopRecording()
+                return
+            }
+            main.postDelayed(this, 100)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startRecording() {
+        takeFocus()
+        try {
+            val r = MediaRecorder()
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(16000)
+            r.setAudioEncodingBitRate(64000)
+            r.setOutputFile(audioFile.absolutePath)
+            r.prepare()
+            r.start()
+            recorder = r
+            recording = true
+            ui.orb(1)
+            ui.status("LISTENING... SENDS AFTER 1.8s SILENCE")
+            lastResult = ""
+            ui.result("")
+            recStartedAt = SystemClock.uptimeMillis()
+            lastVoiceAt = recStartedAt
+            heardVoice = false
+            threshold = 0
+            calibSum = 0
+            calibCount = 0
+            main.postDelayed(silenceCheck, 100)
+        } catch (e: Exception) {
+            ui.orb(0)
+            ui.status("MIC ERROR")
+            ui.result(e.message ?: "unknown error")
+            finished()
+        }
+    }
+
+    // Stops recording and throws the audio away (used when nobody spoke).
+    private fun cancelRecording(msg: String) {
+        main.removeCallbacks(silenceCheck)
+        try {
+            recorder?.stop()
+        } catch (e: Exception) {
+        }
+        recorder?.release()
+        recorder = null
+        recording = false
+        ui.orb(0)
+        ui.status(msg)
+        finished()
+    }
+
+    private fun stopRecording() {
+        main.removeCallbacks(silenceCheck)
+        try {
+            recorder?.stop()
+        } catch (e: Exception) {
+        }
+        recorder?.release()
+        recorder = null
+        recording = false
+        busy = true
+        ui.orb(2)
+        ui.status("PROCESSING...")
+        val keys = getKeys()
+        val g = gen
+        Thread {
+            try {
+                val heard = withFailover(keys) { transcribe(it) }
+                if (g != gen) return@Thread
+                if (heard.isEmpty()) {
+                    setUi(0, "TAP THE CORE TO SPEAK", "(nothing heard)", true)
+                    finished()
+                } else {
+                    setUi(2, "THINKING...", "YOU: $heard", false)
+                    val voice = voiceOn()
+                    val textQueue = LinkedBlockingQueue<String>()
+                    var speaker: Thread? = null
+                    if (voice) {
+                        speaking = true
+                        stopFlag = false
+                        ttsError = null
+                        speaker = Thread { speakStream(textQueue, keys) }
+                        speaker.start()
+                    }
+
+                    // Sentences are shown and spoken while the model is still writing.
+                    val head = "YOU: $heard\n\nJARVIS: "
+                    val shown = StringBuilder()
+                    val streamer = SayStreamer { piece ->
+                        if (shown.isNotEmpty()) shown.append(' ')
+                        shown.append(piece)
+                        val text = head + shown.toString()
+                        onUi {
+                            if (g == gen) {
+                                lastResult = text
+                                ui.result(text)
+                            }
+                        }
+                        if (voice) textQueue.put(piece)
+                    }
+                    val raw = withFailover(keys) { askGroqStream(it, heard, streamer) }
+                    streamer.finish()
+                    if (g != gen) {
+                        textQueue.put(END_TEXT)
+                        return@Thread
+                    }
+
+                    history.add(Pair("user", heard))
+                    history.add(Pair("assistant", raw))
+                    while (history.size > 8) {
+                        history.removeAt(0)
+                    }
+
+                    val reply = parseReply(raw)
+                    val action = reply.optString("action", "answer")
+                    var say = reply.optString("say", "").trim()
+                    if (say.isEmpty()) {
+                        say = if (action == "answer") raw else "Done."
+                    }
+                    // Model ignored the JSON format: nothing was streamed, so speak it now.
+                    if (!streamer.sayFound && voice) textQueue.put(say)
+
+                    val used = prefs().getInt("idx", 0) + 1
+                    val label = "JARVIS  (KEY $used OF ${keys.size})"
+                    val full = head + say
+                    val statusNow = if (voice && speaking) "SPEAKING... TAP CORE TO STOP" else label
+                    setUi(0, statusNow, full, true)
+
+                    // Run the command right away, while the voice is still talking.
+                    runAction(action, reply)
+
+                    if (voice) {
+                        textQueue.put(END_TEXT)
+                        speaker?.join()
+                        val err = ttsError
+                        onUi {
+                            if (g == gen) {
+                                ui.status(label)
+                                if (err != null) {
+                                    lastResult = full + "\n\n(voice error: " + err + ")"
+                                    ui.result(lastResult)
+                                }
+                            }
+                        }
+                    }
+                    if (g == gen) finished()
+                }
+            } catch (e: Exception) {
+                stopFlag = true
+                speaking = false
+                if (g == gen) {
+                    setUi(0, "ERROR", e.message ?: "unknown error", true)
+                    finished()
+                }
+            }
+        }.start()
+    }
+
+    // ---------- Commands ----------
+
+    private fun parseReply(raw: String): JSONObject {
+        val s = raw.indexOf('{')
+        val e = raw.lastIndexOf('}')
+        if (s >= 0 && e > s) {
+            try {
+                return JSONObject(raw.substring(s, e + 1))
+            } catch (x: Exception) {
+            }
+        }
+        return JSONObject().put("action", "answer").put("say", raw)
+    }
+
+    private fun runAction(action: String, o: JSONObject) {
+        if (action == "answer") return
+        onUi {
+            val env = CmdEnv(ctx, launch, askPermissions)
+            val note = try {
+                Commands.run(env, action, o)
+            } catch (e: Exception) {
+                "Action failed: " + (e.message ?: e.toString())
+            }
+            if (note != null) {
+                lastResult = lastResult + "\n\n(" + note + ")"
+                ui.result(lastResult)
+            }
+        }
+    }
+
+    // ---------- Voice ----------
+
+    // Takes sentences from textQueue as they arrive, downloads each one's voice,
+    // and plays them in order. A sentence is fetched while the previous one plays.
+    private fun speakStream(textQueue: LinkedBlockingQueue<String>, keys: List<String>) {
+        try {
+            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                ttsError = "media volume is 0. Press the volume up button"
+            }
+
+            val audioQueue = LinkedBlockingQueue<ByteArray>()
+
+            Thread {
+                try {
+                    while (!stopFlag) {
+                        val piece = textQueue.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                        if (piece == END_TEXT) break
+                        for (chunk in AudioUtil.splitForTts(piece)) {
+                            if (stopFlag) break
+                            val bytes = withFailover(keys) { tts(it, chunk) }
+                            if (stopFlag) break
+                            if (bytes.size < 2000) {
+                                throw Exception("voice audio too small (" + bytes.size + " bytes)")
+                            }
+                            audioQueue.put(bytes)
+                        }
+                    }
+                } catch (e: Exception) {
+                    ttsError = e.message ?: "voice error"
+                } finally {
+                    audioQueue.put(END)
+                }
+            }.start()
+
+            while (!stopFlag) {
+                val wav = audioQueue.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                if (wav === END) break
+                onUi { ui.status("SPEAKING... TAP CORE TO STOP") }
+                try {
+                    AudioUtil.playWav(wav) { stopFlag }
+                } catch (e: Exception) {
+                    ttsError = "player: " + (e.message ?: e.toString())
+                    break
+                }
+            }
+        } catch (e: Exception) {
+            ttsError = e.message ?: "voice error"
+        } finally {
+            speaking = false
+        }
+    }
+
+    private fun tts(key: String, text: String): ByteArray {
+        val payload = JSONObject()
+        payload.put("model", ttsModel)
+        payload.put("input", text)
+        payload.put("voice", ttsVoice)
+        payload.put("response_format", "wav")
+
+        val conn = URL("https://api.groq.com/openai/v1/audio/speech")
+            .openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.connectTimeout = 15000
+        conn.readTimeout = 60000
+        conn.setRequestProperty("Authorization", "Bearer $key")
+        conn.setRequestProperty("Content-Type", "application/json")
+        val os = conn.outputStream
+        os.write(payload.toString().toByteArray())
+        os.close()
+
+        val code = conn.responseCode
+        if (code in 200..299) {
+            return conn.inputStream.readBytes()
+        }
+        val body = conn.errorStream?.bufferedReader()?.readText() ?: ""
+        val short = body.take(200)
+        if (code == 429 || code == 401 || code == 403 || body.contains("terms", true)) {
+            throw KeyException("Error $code $short")
+        }
+        throw Exception("Error $code: $short")
+    }
+
+    // ---------- Groq: keys, chat, speech to text ----------
+
+    // Runs "block" with each key in turn, starting from the last one that worked.
+    private fun <T> withFailover(keys: List<String>, block: (String) -> T): T {
+        val start = prefs().getInt("idx", 0) % keys.size
+        var lastError = ""
+        for (i in keys.indices) {
+            val idx = (start + i) % keys.size
+            try {
+                val value = block(keys[idx])
+                prefs().edit().putInt("idx", idx).apply()
+                return value
+            } catch (e: KeyException) {
+                lastError = "Key ${idx + 1}: ${e.message}"
+            }
+        }
+        throw Exception("All keys failed.\n$lastError")
+    }
+
+    // Same request as before, but with stream=true. Each piece of the reply is
+    // pushed into the streamer as soon as it arrives.
+    private fun askGroqStream(key: String, question: String, streamer: SayStreamer): String {
+        val messages = JSONArray()
+        messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt()))
+        for (item in history) {
+            messages.put(JSONObject().put("role", item.first).put("content", item.second))
+        }
+        messages.put(JSONObject().put("role", "user").put("content", question))
+
+        val payload = JSONObject()
+        payload.put("model", chatModel)
+        payload.put("messages", messages)
+        payload.put("temperature", 0.4)
+        payload.put("max_tokens", 1500)
+        payload.put("reasoning_effort", "low")
+        payload.put("stream", true)
+
+        val conn = URL("https://api.groq.com/openai/v1/chat/completions")
+            .openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.connectTimeout = 15000
+        conn.readTimeout = 60000
+        conn.setRequestProperty("Authorization", "Bearer $key")
+        conn.setRequestProperty("Content-Type", "application/json")
+        val os = conn.outputStream
+        os.write(payload.toString().toByteArray())
+        os.close()
+
+        val code = conn.responseCode
+        if (code == 429 || code == 401 || code == 403) throw KeyException("Error $code")
+        if (code !in 200..299) {
+            val body = conn.errorStream?.bufferedReader()?.readText() ?: ""
+            throw Exception("Error $code: $body")
+        }
+        conn.inputStream.bufferedReader().use { r ->
+            while (true) {
+                val line = r.readLine() ?: break
+                if (!line.startsWith("data:")) continue
+                val data = line.substring(5).trim()
+                if (data.isEmpty()) continue
+                if (data == "[DONE]") break
+                val delta = try {
+                    JSONObject(data).getJSONArray("choices").getJSONObject(0).optJSONObject("delta")
+                } catch (e: Exception) {
+                    null
+                } ?: continue
+                if (delta.isNull("content")) continue
+                streamer.feed(delta.getString("content"))
+            }
+        }
+        return streamer.raw().trim()
+    }
+
+    private fun buildSystemPrompt(): String {
+        val now = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH).format(Date())
+        return basePrompt + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
+    }
+
+    private fun transcribe(key: String): String {
+        val boundary = "----jarvis" + System.currentTimeMillis()
+        val conn = URL("https://api.groq.com/openai/v1/audio/transcriptions")
+            .openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.connectTimeout = 15000
+        conn.readTimeout = 60000
+        conn.setRequestProperty("Authorization", "Bearer $key")
+        conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+
+        val out = DataOutputStream(conn.outputStream)
+        fun field(name: String, value: String) {
+            out.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n")
+        }
+        field("model", "whisper-large-v3-turbo")
+        field("response_format", "json")
+        out.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rec.m4a\"\r\nContent-Type: audio/m4a\r\n\r\n")
+        out.write(audioFile.readBytes())
+        out.writeBytes("\r\n--$boundary--\r\n")
+        out.flush()
+        out.close()
+
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val body = stream.bufferedReader().readText()
+        if (code == 429 || code == 401 || code == 403) throw KeyException("Error $code")
+        if (code !in 200..299) throw Exception("Error $code: $body")
+        return JSONObject(body).getString("text").trim()
+    }
+}
