@@ -656,12 +656,49 @@ If the user asks for something you cannot do on the phone (like subscribing to a
 
     private fun buildSystemPrompt(): String {
         val now = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH).format(Date())
-        return basePrompt + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
+        val apps = joinLimited(appNames(), 2500)
+        val appLine = if (apps.isEmpty()) "" else
+            "\nApps installed on this phone: " + apps + ".\n" +
+            "For open_app, set \"app\" to the closest name from this list, even if the speech was misheard " +
+            "(for example \"Cloud\" means \"Claude\" if Claude is installed). If nothing is close, use the user's words."
+        return basePrompt + appLine + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
     }
 
-    // Hints Whisper to write in English letters (Hindi too, as Hinglish), not Devanagari.
-    private val whisperHint =
-        "Hey Jarvis, open YouTube. Call Rahul. Set an alarm for seven AM. Papa ko call karo. Mausam kaisa hai?"
+    // Names of the apps on this phone (refreshed every 2 minutes).
+    private var appCache: List<String> = emptyList()
+    private var appCacheAt = 0L
+
+    private fun appNames(): List<String> {
+        val now = SystemClock.uptimeMillis()
+        if (appCache.isEmpty() || now - appCacheAt > 120000) {
+            appCache = try {
+                Commands.installedApps(ctx).map { it.first }.distinct().sortedBy { it.lowercase() }
+            } catch (e: Exception) {
+                emptyList()
+            }
+            appCacheAt = now
+        }
+        return appCache
+    }
+
+    // Joins names with commas without going over maxChars.
+    private fun joinLimited(names: List<String>, maxChars: Int): String {
+        val sb = StringBuilder()
+        for (n in names) {
+            if (sb.length + n.length + 2 > maxChars) break
+            if (sb.isNotEmpty()) sb.append(", ")
+            sb.append(n)
+        }
+        return sb.toString()
+    }
+
+    // Hints Whisper to write in English letters (Hindi too, as Hinglish), not Devanagari,
+    // and gives it your app names so it spells them right (Claude, not Cloud).
+    private fun whisperPrompt(): String {
+        val base = "Hey Jarvis, open YouTube. Call Rahul. Set an alarm for seven AM. Papa ko call karo. Mausam kaisa hai?"
+        val apps = joinLimited(appNames(), 350)
+        return if (apps.isEmpty()) base else "$base Apps: $apps."
+    }
 
     // True if the text has letters from a non-Latin script (Hindi, Arabic, and so on).
     private fun hasForeignScript(t: String): Boolean {
@@ -703,7 +740,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         field("model", "whisper-large-v3-turbo")
         field("response_format", "json")
         field("temperature", "0")
-        field("prompt", whisperHint)
+        field("prompt", whisperPrompt())
         if (language != null) field("language", language)
         out.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rec.m4a\"\r\nContent-Type: audio/m4a\r\n\r\n")
         out.write(audioFile.readBytes())
