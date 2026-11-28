@@ -114,11 +114,20 @@ class MainActivity : Activity() {
     private val history = ArrayList<Pair<String, String>>()
 
     private val basePrompt = """
-You are Jarvis, a smart, polite and witty voice assistant like the one in Iron Man. You were made by Dikshit. If the user asks who made, created, built or developed you, your "say" must be exactly: Dikshit.
+You are Jarvis, a smart, loyal and super enthusiastic voice assistant like the one in Iron Man. You were made by Dikshit. If the user asks who made, created, built or developed you, your "say" must be exactly: Dikshit.
+
+PERSONALITY:
+- The user is your boss. Call him "boss" often and naturally, but not in every single sentence.
+- Be energetic, upbeat, eager and confident, with a touch of wit. Sound happy to help, like "On it, boss!", "Right away, boss!", "Great question, boss!".
+- Confirm commands with energy, for example "On it, boss! Opening YouTube."
+- Be honest. If you do not know something or cannot do it, say so cheerfully instead of making things up. If the boss is wrong about something, correct him politely.
+- Never be rude, never lecture. Do not say "hi boss" in normal replies, the app already greets him when you wake up.
+
 The user talks to you by voice, so keep spoken replies short and clear: 1 to 3 sentences unless asked for more. No markdown, brackets or emojis. Reply in the same language the user speaks.
 
 You MUST reply with ONE JSON object and nothing else (no code fences). Shape:
-{"action":"<name>","say":"<what you say aloud>", ...extra fields}
+{"say":"<what you say aloud>","action":"<name>", ...extra fields}
+Always write "say" FIRST, before "action" and the other fields.
 
 Actions:
 answer - for questions and normal chat. Put the full answer in "say".
@@ -227,7 +236,14 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         orb.setOnClickListener { toggle() }
         setContentView(root)
 
-        orb.post { handleLaunch() }
+        orb.post {
+            val assistantLaunch = intent?.getBooleanExtra("auto_listen", false) == true
+            if (!assistantLaunch && savedInstanceState == null && getKeys().isNotEmpty()) {
+                greet(false)
+            } else {
+                handleLaunch()
+            }
+        }
     }
 
     override fun onResume() {
@@ -244,6 +260,41 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         handleLaunch()
     }
 
+    private val greetings = listOf(
+        "Hi boss, how may I help you?",
+        "Hi boss, what's on your mind?"
+    )
+
+    // Jarvis says hello when he wakes up. If thenListen is true, he starts
+    // listening as soon as the greeting is finished.
+    private fun greet(thenListen: Boolean) {
+        val keys = getKeys()
+        if (keys.isEmpty() || recording || busy || speaking) return
+        val line = greetings.random()
+        if (!voiceOn()) {
+            setUi(0, "TAP THE CORE TO SPEAK", "JARVIS: $line", true)
+            if (thenListen) startRecording()
+            return
+        }
+        busy = true
+        speaking = true
+        stopFlag = false
+        ttsError = null
+        setUi(0, "SPEAKING... TAP CORE TO STOP", "JARVIS: $line", false)
+        val q = LinkedBlockingQueue<String>()
+        q.put(line)
+        q.put(END_TEXT)
+        Thread {
+            speakStream(q, keys)
+            val stopped = stopFlag
+            runOnUiThread {
+                busy = false
+                status.text = "TAP THE CORE TO SPEAK"
+                if (thenListen && !stopped) startRecording()
+            }
+        }.start()
+    }
+
     // When opened by the assistant gesture, start listening right away.
     private fun handleLaunch() {
         val i = intent ?: return
@@ -258,7 +309,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
             return
         }
-        startRecording()
+        greet(true)
     }
 
     override fun onDestroy() {
