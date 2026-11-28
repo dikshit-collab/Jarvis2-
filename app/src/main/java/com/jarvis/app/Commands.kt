@@ -1,7 +1,7 @@
 package com.jarvis.app
 
 import android.Manifest
-import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,15 +9,23 @@ import android.provider.AlarmClock
 import android.provider.ContactsContract
 import org.json.JSONObject
 
+// What a command needs: a way to start screens, and a way to ask for permissions.
+// It works from the app screen and from the assistant overlay.
+class CmdEnv(
+    val ctx: Context,
+    val launch: (Intent) -> Unit,
+    val askPerms: (Array<String>) -> Unit
+)
+
 object Commands {
 
     // Runs a command. Returns a short note if something went wrong, or null if all is fine.
-    fun run(a: Activity, action: String, o: JSONObject): String? {
+    fun run(a: CmdEnv, action: String, o: JSONObject): String? {
         when (action) {
             "open_app" -> {
                 val name = o.optString("app").trim()
                 val intent = findApp(a, name) ?: return "I could not find an app called $name"
-                a.startActivity(intent)
+                a.launch(intent)
             }
             "youtube_search" -> {
                 val q = o.optString("query").trim()
@@ -88,9 +96,9 @@ object Commands {
         return null
     }
 
-    private fun startSafe(a: Activity, i: Intent): Boolean {
+    private fun startSafe(a: CmdEnv, i: Intent): Boolean {
         return try {
-            a.startActivity(i)
+            a.launch(i)
             true
         } catch (e: Exception) {
             false
@@ -98,10 +106,10 @@ object Commands {
     }
 
     // Finds an installed app whose name matches what you said.
-    private fun findApp(a: Activity, name: String): Intent? {
+    private fun findApp(a: CmdEnv, name: String): Intent? {
         val q = name.trim().lowercase()
         if (q.isEmpty()) return null
-        val pm = a.packageManager
+        val pm = a.ctx.packageManager
         val main = Intent(Intent.ACTION_MAIN)
         main.addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(main, 0)
@@ -124,16 +132,15 @@ object Commands {
         return pm.getLaunchIntentForPackage(pkg)
     }
 
-    private fun doCall(a: Activity, target: String): String? {
+    private fun doCall(a: CmdEnv, target: String): String? {
         val t = target.trim()
         if (t.isEmpty()) return "Who should I call?"
         val hasLetters = t.any { it.isLetter() }
-        val haveCall = a.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
-        val haveContacts = a.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        val haveCall = a.ctx.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        val haveContacts = a.ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         if (!haveCall || (hasLetters && !haveContacts)) {
-            a.requestPermissions(
-                arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS),
-                2
+            a.askPerms(
+                arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS)
             )
             return "Allow the permissions, then ask me again"
         }
@@ -143,12 +150,12 @@ object Commands {
         }
         val clean = number.filter { it.isDigit() || it == '+' }
         if (clean.isEmpty()) return "That number does not look right"
-        a.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + clean)))
+        a.launch(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + clean)))
         return null
     }
 
-    private fun findContactNumber(a: Activity, name: String): String? {
-        val cursor = a.contentResolver.query(
+    private fun findContactNumber(a: CmdEnv, name: String): String? {
+        val cursor = a.ctx.contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
             arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
