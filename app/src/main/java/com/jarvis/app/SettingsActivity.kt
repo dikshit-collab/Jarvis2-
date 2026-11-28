@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -85,6 +86,11 @@ class SettingsActivity : Activity() {
             buildRows()
         }
 
+        val isDefault = isDefaultAssistant()
+        addRow("DEFAULT ASSISTANT", if (isDefault) "JARVIS \u2713" else "NOT SET") {
+            openAssistantSettings()
+        }
+
         val n = getKeys().size
         addRow("API KEYS", if (n == 0) "NOT SET" else "$n SAVED") { askKeys() }
 
@@ -120,6 +126,33 @@ class SettingsActivity : Activity() {
         val line = View(this)
         line.setBackgroundColor(Color.parseColor("#2200E5FF"))
         list.addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+    }
+
+    // Is Jarvis the phone's digital assistant right now?
+    private fun isDefaultAssistant(): Boolean {
+        return try {
+            val a = Settings.Secure.getString(contentResolver, "assistant") ?: ""
+            a.startsWith("$packageName/")
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // Opens the phone's "Digital assistant app" screen, so Jarvis can be picked there.
+    private fun openAssistantSettings() {
+        Toast.makeText(this, "Choose Jarvis as the Digital assistant app", Toast.LENGTH_LONG).show()
+        val tries = listOf(
+            Settings.ACTION_VOICE_INPUT_SETTINGS,
+            Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,
+            Settings.ACTION_SETTINGS
+        )
+        for (action in tries) {
+            try {
+                startActivity(Intent(action))
+                return
+            } catch (e: Exception) {
+            }
+        }
     }
 
     private fun askKeys() {
