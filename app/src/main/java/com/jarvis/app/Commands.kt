@@ -24,7 +24,8 @@ object Commands {
         when (action) {
             "open_app" -> {
                 val name = o.optString("app").trim()
-                val intent = findApp(a, name) ?: return "I could not find an app called $name"
+                val match = findApp(a, name)
+                val intent = match.intent ?: return match.note
                 a.launch(intent)
             }
             "youtube_search" -> {
@@ -105,31 +106,89 @@ object Commands {
         }
     }
 
-    // Finds an installed app whose name matches what you said.
-    private fun findApp(a: CmdEnv, name: String): Intent? {
-        val q = name.trim().lowercase()
-        if (q.isEmpty()) return null
-        val pm = a.ctx.packageManager
+    // ---------- Finding apps (forgiving: sound and spelling do not have to be perfect) ----------
+
+    private class AppMatch(val intent: Intent?, val note: String)
+
+    // All apps with a launcher icon: (name, package). Jarvis itself is left out.
+    fun installedApps(ctx: Context): List<Pair<String, String>> {
+        val pm = ctx.packageManager
         val main = Intent(Intent.ACTION_MAIN)
         main.addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(main, 0)
-        var best: String? = null
-        var bestScore = 0
-        for (ri in apps) {
-            val label = ri.loadLabel(pm).toString().lowercase()
-            val score = when {
-                label == q -> 3
-                label.startsWith(q) -> 2
-                label.contains(q) || (label.length >= 3 && q.contains(label)) -> 1
-                else -> 0
-            }
-            if (score > bestScore) {
-                bestScore = score
-                best = ri.activityInfo.packageName
+        val out = ArrayList<Pair<String, String>>()
+        for (ri in pm.queryIntentActivities(main, 0)) {
+            val pkg = ri.activityInfo.packageName
+            if (pkg == ctx.packageName) continue
+            out.add(Pair(ri.loadLabel(pm).toString(), pkg))
+        }
+        return out
+    }
+
+    private fun norm(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+
+    // Spelling that sounds alike becomes the same text ("cloud" and "claude" get close).
+    private fun sound(s: String): String {
+        return norm(s)
+            .replace("ph", "f").replace("ck", "k").replace("c", "k")
+            .replace("q", "k").replace("z", "s").replace("x", "ks")
+    }
+
+    private fun skeleton(s: String): String = sound(s).filter { it !in "aeiouy" }
+
+    private fun similarity(a: String, b: String): Int {
+        if (a.isEmpty() || b.isEmpty()) return 0
+        val d = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) d[i][0] = i
+        for (j in 0..b.length) d[0][j] = j
+        for (i in 1..a.length) {
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
             }
         }
-        val pkg = best ?: return null
-        return pm.getLaunchIntentForPackage(pkg)
+        return 100 - (d[a.length][b.length] * 100) / maxOf(a.length, b.length)
+    }
+
+    // How well does what you said match this name? 0 to 100.
+    private fun scoreName(said: String, label: String): Int {
+        val q = norm(said)
+        val l = norm(label)
+        if (q.isEmpty() || l.isEmpty()) return 0
+        if (q == l) return 100
+        if (q.length >= 3 && l.startsWith(q)) return 90
+        if (q.length >= 3 && l.contains(q)) return 80
+        if (l.length >= 4 && q.contains(l)) return 75
+        var best = minOf(85, similarity(sound(q), sound(l)))
+        val sq = skeleton(q)
+        if (sq.length >= 2 && sq == skeleton(l)) best = maxOf(best, 72)
+        return best
+    }
+
+    // Scores the whole name and each word of it ("Google Maps" also matches "maps").
+    private fun scoreLabel(said: String, label: String): Int {
+        var best = scoreName(said, label)
+        for (w in label.split(" ", "-", ".")) {
+            if (w.length >= 3) best = maxOf(best, scoreName(said, w) - 3)
+        }
+        return best
+    }
+
+    private fun findApp(a: CmdEnv, name: String): AppMatch {
+        val q = name.trim()
+        if (q.isEmpty()) return AppMatch(null, "Which app should I open?")
+        val scored = installedApps(a.ctx)
+            .map { Triple(it.first, it.second, scoreLabel(q, it.first)) }
+            .filter { it.third >= 62 }
+            .sortedByDescending { it.third }
+        if (scored.isEmpty()) return AppMatch(null, "I could not find an app called $q")
+        val top = scored[0]
+        val second = scored.firstOrNull { it.second != top.second }
+        if (second != null && top.third < 90 && second.third >= top.third - 4) {
+            return AppMatch(null, "Did you mean ${top.first} or ${second.first}? Say the name again")
+        }
+        val intent = a.ctx.packageManager.getLaunchIntentForPackage(top.second)
+            ?: return AppMatch(null, "I could not open ${top.first}")
+        return AppMatch(intent, "")
     }
 
     private fun doCall(a: CmdEnv, target: String): String? {
