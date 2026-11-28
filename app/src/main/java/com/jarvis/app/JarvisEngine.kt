@@ -83,7 +83,12 @@ PERSONALITY:
 - Be honest. If you do not know something or cannot do it, say so cheerfully instead of making things up. If the boss is wrong about something, correct him politely.
 - Never be rude, never lecture. Do not say "hi boss" in normal replies, the app already greets him when you wake up.
 
-The user talks to you by voice, so keep spoken replies short and clear: 1 to 3 sentences unless asked for more. No markdown, brackets or emojis. Reply in the same language the user speaks.
+LANGUAGE RULES:
+- Reply in English by default, even if the speech-to-text wrote the user's words in Hindi, Arabic or another script. The transcription is sometimes wrong about the language, so the user most likely spoke English.
+- If the user clearly speaks Hindi or Hinglish (for example "Papa ko call karo"), you may reply in Hinglish, but ALWAYS written in English letters (Roman script).
+- NEVER write Devanagari, Arabic or any non-Latin script in "say" or in any other field. App names, contact names and search words must also be in English letters.
+
+The user talks to you by voice, so keep spoken replies short and clear: 1 to 3 sentences unless asked for more. No markdown, brackets or emojis.
 
 You MUST reply with ONE JSON object and nothing else (no code fences). Shape:
 {"say":"<what you say aloud>","action":"<name>", ...extra fields}
@@ -370,7 +375,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         val g = gen
         Thread {
             try {
-                val heard = withFailover(keys) { transcribe(it) }
+                val heard = withFailover(keys) { transcribeSmart(it) }
                 if (g != gen) return@Thread
                 if (heard.isEmpty()) {
                     setUi(0, "TAP THE CORE TO SPEAK", "(nothing heard)", true)
@@ -654,7 +659,33 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         return basePrompt + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
     }
 
-    private fun transcribe(key: String): String {
+    // Hints Whisper to write in English letters (Hindi too, as Hinglish), not Devanagari.
+    private val whisperHint =
+        "Hey Jarvis, open YouTube. Call Rahul. Set an alarm for seven AM. Papa ko call karo. Mausam kaisa hai?"
+
+    // True if the text has letters from a non-Latin script (Hindi, Arabic, and so on).
+    private fun hasForeignScript(t: String): Boolean {
+        var i = 0
+        while (i < t.length) {
+            val cp = t.codePointAt(i)
+            if (Character.isLetter(cp) && Character.UnicodeScript.of(cp) != Character.UnicodeScript.LATIN) {
+                return true
+            }
+            i += Character.charCount(cp)
+        }
+        return false
+    }
+
+    // First try: let Whisper pick the language, but nudge it to English letters.
+    // If it still answers in another script, ask again with English forced.
+    private fun transcribeSmart(key: String): String {
+        val first = transcribe(key, null)
+        if (!hasForeignScript(first)) return first
+        val second = transcribe(key, "en")
+        return if (second.isNotEmpty()) second else first
+    }
+
+    private fun transcribe(key: String, language: String?): String {
         val boundary = "----jarvis" + System.currentTimeMillis()
         val conn = URL("https://api.groq.com/openai/v1/audio/transcriptions")
             .openConnection() as HttpURLConnection
@@ -671,6 +702,9 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         }
         field("model", "whisper-large-v3-turbo")
         field("response_format", "json")
+        field("temperature", "0")
+        field("prompt", whisperHint)
+        if (language != null) field("language", language)
         out.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"rec.m4a\"\r\nContent-Type: audio/m4a\r\n\r\n")
         out.write(audioFile.readBytes())
         out.writeBytes("\r\n--$boundary--\r\n")
