@@ -191,7 +191,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         }
         if (busy) return
         if (getKeys().isEmpty()) {
-            setUi(0, "NO API KEY", "Open the Jarvis app and tap SET API KEYS", true)
+            setUi(0, "NO API KEY", "Open the Jarvis app, tap the gear icon, then API KEYS", true)
             return
         }
         if (!hasMic()) {
@@ -237,6 +237,10 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     fun greet(thenListen: Boolean) {
         val keys = getKeys()
         if (keys.isEmpty() || recording || busy || speaking) return
+        if (!prefs().getBoolean("greeting", true)) {
+            if (thenListen && allowListening) startRecording()
+            return
+        }
         takeFocus()
         val line = greetings.random()
         if (!voiceOn()) {
@@ -661,7 +665,11 @@ If the user asks for something you cannot do on the phone (like subscribing to a
             "\nApps installed on this phone: " + apps + ".\n" +
             "For open_app, set \"app\" to the closest name from this list, even if the speech was misheard " +
             "(for example \"Cloud\" means \"Claude\" if Claude is installed). If nothing is close, use the user's words."
-        return basePrompt + appLine + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
+        val nicks = joinLimited(Nicknames.all(ctx).keys.toList(), 400)
+        val nickLine = if (nicks.isEmpty()) "" else
+            "\nThe user's contact nicknames: " + nicks + ". For call, set \"contact\" to the name or nickname " +
+            "the user said, in English letters. Do not change it into a different name."
+        return basePrompt + appLine + nickLine + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
     }
 
     // Names of the apps on this phone (refreshed every 2 minutes).
@@ -697,7 +705,11 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     private fun whisperPrompt(): String {
         val base = "Hey Jarvis, open YouTube. Call Rahul. Set an alarm for seven AM. Papa ko call karo. Mausam kaisa hai?"
         val apps = joinLimited(appNames(), 350)
-        return if (apps.isEmpty()) base else "$base Apps: $apps."
+        val nicks = joinLimited(Nicknames.all(ctx).keys.toList(), 150)
+        var p = base
+        if (apps.isNotEmpty()) p += " Apps: $apps."
+        if (nicks.isNotEmpty()) p += " Contacts: $nicks."
+        return p
     }
 
     // True if the text has letters from a non-Latin script (Hindi, Arabic, and so on).
