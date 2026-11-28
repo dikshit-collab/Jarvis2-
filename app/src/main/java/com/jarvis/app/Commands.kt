@@ -191,6 +191,11 @@ object Commands {
         return AppMatch(intent, "")
     }
 
+    // ---------- Calling (names do not have to be perfect) ----------
+
+    private class PhoneRow(val contactId: Long, val name: String, val number: String, val type: Int)
+    private class Resolved(val number: String?, val name: String, val note: String)
+
     private fun doCall(a: CmdEnv, target: String): String? {
         val t = target.trim()
         if (t.isEmpty()) return "Who should I call?"
@@ -204,29 +209,80 @@ object Commands {
             return "Allow the permissions, then ask me again"
         }
         var number = t
+        var who = ""
         if (hasLetters) {
-            number = findContactNumber(a, t) ?: return "No contact found for $t"
+            val r = resolveContact(a.ctx, t)
+            number = r.number ?: return r.note
+            who = r.name
         }
         val clean = number.filter { it.isDigit() || it == '+' }
         if (clean.isEmpty()) return "That number does not look right"
         a.launch(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + clean)))
-        return null
+        return if (who.isNotEmpty()) "Calling $who" else null
     }
 
-    private fun findContactNumber(a: CmdEnv, name: String): String? {
-        val cursor = a.ctx.contentResolver.query(
+    private fun loadContacts(ctx: Context): List<PhoneRow> {
+        val out = ArrayList<PhoneRow>()
+        val cursor = ctx.contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
-            arrayOf("%" + name + "%"),
-            null
-        )
-        if (cursor == null) return null
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.TYPE
+            ),
+            null, null, null
+        ) ?: return out
         try {
-            if (cursor.moveToFirst()) return cursor.getString(0)
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(1) ?: continue
+                val num = cursor.getString(2) ?: continue
+                out.add(PhoneRow(cursor.getLong(0), name, num, cursor.getInt(3)))
+            }
         } finally {
             cursor.close()
         }
-        return null
+        return out
+    }
+
+    // Finds the contact you meant: nicknames first, then names by sound and spelling.
+    private fun resolveContact(ctx: Context, said: String): Resolved {
+        val rows = loadContacts(ctx)
+        if (rows.isEmpty()) return Resolved(null, "", "No contacts with phone numbers were found")
+
+        // 1. A nickname you set ("Puppy Boy" means Ranjit)
+        var lookFor = said
+        var bestNick = 0
+        for ((nick, real) in Nicknames.all(ctx)) {
+            val sc = scoreName(said, nick)
+            if (sc >= 70 && sc > bestNick) {
+                bestNick = sc
+                lookFor = real
+            }
+        }
+
+        // 2. Match against contact names (first name, last name or full name)
+        val byContact = rows.groupBy { it.contactId }
+        val scored = byContact
+            .map { Triple(it.key, it.value, scoreLabel(lookFor, it.value[0].name)) }
+            .filter { it.third >= 68 }
+            .sortedByDescending { it.third }
+
+        if (scored.isEmpty()) {
+            return Resolved(null, "", "I could not find a contact like \"$said\"")
+        }
+        val top = scored[0]
+        if (scored.size > 1 && scored[1].third >= top.third - 6) {
+            val first = top.second[0].name
+            val second = scored[1].second[0].name
+            if (first != second) {
+                return Resolved(null, "", "Did you mean $first or $second? Say the full name")
+            }
+        }
+
+        // 3. Prefer the mobile number if the contact has several
+        val pick = top.second.firstOrNull { it.type == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE }
+            ?: top.second[0]
+        return Resolved(pick.number, pick.name, "")
     }
 }
