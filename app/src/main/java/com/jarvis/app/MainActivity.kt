@@ -13,6 +13,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -26,7 +27,6 @@ class MainActivity : Activity(), JarvisUi {
     private lateinit var orb: JarvisOrb
     private lateinit var status: TextView
     private lateinit var result: TextView
-    private lateinit var voiceBtn: TextView
     private lateinit var engine: JarvisEngine
     private val cyan = Color.parseColor("#00E5FF")
 
@@ -49,19 +49,7 @@ class MainActivity : Activity(), JarvisUi {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun prefs() = getSharedPreferences("jarvis", MODE_PRIVATE)
 
-    private fun voiceOn() = engine.voiceOn()
     private fun getKeys() = engine.getKeys()
-
-    private fun makeButton(label: String): TextView {
-        val b = TextView(this)
-        b.text = label
-        b.setTextColor(cyan)
-        b.textSize = 12f
-        b.typeface = Typeface.MONOSPACE
-        b.gravity = Gravity.CENTER
-        b.setPadding(dp(10), dp(14), dp(10), dp(14))
-        return b
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,7 +75,25 @@ class MainActivity : Activity(), JarvisUi {
         title.typeface = Typeface.MONOSPACE
         title.letterSpacing = 0.3f
         title.gravity = Gravity.CENTER
-        root.addView(title)
+
+        // Title in the middle, settings gear at the top right.
+        val topBar = FrameLayout(this)
+        topBar.addView(
+            title,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+        val gear = TextView(this)
+        gear.text = "\u2699\uFE0E"
+        gear.setTextColor(cyan)
+        gear.textSize = 28f
+        gear.gravity = Gravity.CENTER
+        gear.setPadding(dp(12), dp(4), dp(4), dp(4))
+        gear.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        topBar.addView(
+            gear,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL)
+        )
+        root.addView(topBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         status = TextView(this)
         status.text = "TAP THE CORE TO SPEAK"
@@ -111,27 +117,6 @@ class MainActivity : Activity(), JarvisUi {
         scroll.addView(result)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)))
 
-        val bottom = LinearLayout(this)
-        bottom.orientation = LinearLayout.HORIZONTAL
-        bottom.gravity = Gravity.CENTER
-
-        voiceBtn = makeButton(if (voiceOn()) "[ VOICE: ON ]" else "[ VOICE: OFF ]")
-        voiceBtn.setOnClickListener {
-            val now = !voiceOn()
-            prefs().edit().putBoolean("voice", now).apply()
-            voiceBtn.text = if (now) "[ VOICE: ON ]" else "[ VOICE: OFF ]"
-            if (!now) {
-                stopSpeaking()
-            }
-        }
-        bottom.addView(voiceBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        val keyBtn = makeButton("[ SET API KEYS ]")
-        keyBtn.setOnClickListener { askKey() }
-        bottom.addView(keyBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        root.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
         orb.setOnClickListener { toggle() }
         setContentView(root)
 
@@ -152,7 +137,7 @@ class MainActivity : Activity(), JarvisUi {
 
     private fun toggle() {
         if (getKeys().isEmpty()) {
-            askKey()
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra("open_keys", true))
             return
         }
         if (!engine.hasMic()) {
@@ -183,27 +168,6 @@ class MainActivity : Activity(), JarvisUi {
         engine.stopAll()
     }
 
-    private fun askKey() {
-        val input = EditText(this)
-        input.hint = "gsk_...\ngsk_..."
-        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        input.setMinLines(4)
-        input.gravity = Gravity.TOP
-        input.setText(getKeys().joinToString("\n"))
-        AlertDialog.Builder(this)
-            .setTitle("Groq API keys")
-            .setMessage("One key per line. Use keys from different Groq accounts. Get them at console.groq.com")
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                prefs().edit()
-                    .putString("keys", input.text.toString())
-                    .putInt("idx", 0)
-                    .apply()
-                Toast.makeText(this, "${getKeys().size} key(s) saved", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
