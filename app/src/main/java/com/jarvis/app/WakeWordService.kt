@@ -1,5 +1,6 @@
 package com.jarvis.app
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -16,6 +17,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.LibVosk
 import org.vosk.LogLevel
@@ -212,7 +215,6 @@ class WakeWordService : Service() {
             }
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jarvis:wake")
-            wakeLock?.acquire()
             note("Say \"Hey Jarvis\" to wake me")
             listenLoop(model)
         } catch (e: Exception) {
@@ -224,24 +226,148 @@ class WakeWordService : Service() {
         }
     }
 
-    private fun heardWakeWord(text: String): Boolean {
-        val t = text.lowercase()
-        return t.contains("jarvis") || t.contains("hey service")
+    // ---------- Deciding what counts as "Hey Jarvis" ----------
+
+    private var vocab = HashSet<String>()
+    private var phrase = "hey jarvis"      // the wake phrase actually used
+    private var lastActiveSeen = 0L
+    private var lastNote = ""
+
+    // Reads the words the model knows. If it does not know "jarvis", it falls back to "hey service".
+    private fun loadVocab() {
+        vocab = HashSet()
+        try {
+            File(WakeModel.dir(this), "graph/words.txt").forEachLine { line ->
+                val word = line.substringBefore(' ').trim().lowercase()
+                if (word.isNotEmpty()) vocab.add(word)
+            }
+        } catch (e: Exception) {
+        }
+        phrase = if (vocab.isEmpty() || vocab.contains("jarvis")) "hey jarvis" else "hey service"
+    }
+
+    // The recognizer may only choose between the wake phrase, similar-sounding phrases
+    // (decoys, so they do not get mistaken for the wake phrase) and "[unk]" for everything else.
+    private fun buildGrammar(): String {
+        val candidates = listOf(
+            phrase, "jarvis", "hey service", "hey travis", "hey harvest", "hey harvey",
+            "hey there", "hey siri", "hey google", "ok google", "okay google", "hey alexa",
+            "service", "travis", "harvest", "garbage", "nervous"
+        )
+        val arr = JSONArray()
+        val seen = HashSet<String>()
+        for (c in candidates) {
+            if (!seen.add(c)) continue
+            if (c.split(" ").all { vocab.isEmpty() || vocab.contains(it) }) arr.put(c)
+        }
+        arr.put("[unk]")
+        return arr.toString()
+    }
+
+    private fun level(): Int =
+        getSharedPreferences("jarvis", MODE_PRIVATE).getInt("wake_level", 1).coerceIn(0, 2)
+
+    // level 0 = strict, 1 = normal, 2 = relaxed
+    private fun isWake(json: String, finished: Boolean, level: Int): Boolean {
+        val o = try {
+            JSONObject(json)
+        } catch (e: Exception) {
+            return false
+        }
+        val key = phrase.substringAfter(' ')      // "jarvis"
+
+        if (!finished) {
+            // Half-finished guesses are unreliable. Only the relaxed level uses them.
+            if (level < 2) return false
+            return o.optString("partial").lowercase().contains(key)
+        }
+
+        val text = o.optString("text").lowercase().trim()
+        val found = text.contains(phrase) || (level == 2 && text.contains(key))
+        if (!found) return false
+        if (level == 2) return true
+
+        var minConf = 1.0
+        var start = -1.0
+        var end = -1.0
+        val words = o.optJSONArray("result")
+        if (words != null) {
+            for (i in 0 until words.length()) {
+                val w = words.optJSONObject(i) ?: continue
+                val word = w.optString("word")
+                if (word == "hey" || word == key) {
+                    minConf = minOf(minConf, w.optDouble("conf", 1.0))
+                    val s = w.optDouble("start", -1.0)
+                    val e = w.optDouble("end", -1.0)
+                    if (s >= 0 && (start < 0 || s < start)) start = s
+                    if (e > end) end = e
+                }
+            }
+        }
+        if (level == 1) return minConf >= 0.5
+
+        // Strict: only the wake phrase on its own, said at a normal speed, with good confidence.
+        if (text != phrase) return false
+        if (minConf < 0.8) return false
+        if (start >= 0 && end > start) {
+            val dur = end - start
+            if (dur < 0.35 || dur > 1.8) return false
+        }
+        return true
+    }
+
+    // ---------- When listening is allowed ----------
+
+    // Returns why Jarvis must NOT listen right now, or null if listening is fine.
+    private fun blockReason(): String? {
+        if (paused) return "Paused while Jarvis is open"
+        val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        if (!pm.isInteractive || km.isKeyguardLocked) return "Paused while the phone is locked"
+        val now = SystemClock.uptimeMillis()
+        if (JarvisEngine.anyActive()) lastActiveSeen = now
+        // Also wait a moment after Jarvis finishes talking, so he never hears himself.
+        if (now - lastActiveSeen < 2000) return "Paused while Jarvis is working"
+        return null
+    }
+
+    private fun showStatus(text: String) {
+        if (text != lastNote) {
+            lastNote = text
+            note(text)
+        }
+    }
+
+    private fun holdLock(on: Boolean) {
+        try {
+            val wl = wakeLock ?: return
+            if (on && !wl.isHeld) wl.acquire()
+            if (!on && wl.isHeld) wl.release()
+        } catch (e: Exception) {
+        }
     }
 
     private fun listenLoop(model: Model) {
+        loadVocab()
         val rate = 16000
-        val grammar = "[\"hey jarvis\", \"jarvis\", \"hey service\", \"[unk]\"]"
-        val rec = Recognizer(model, rate.toFloat(), grammar)
+        val rec = Recognizer(model, rate.toFloat(), buildGrammar())
+        rec.setWords(true)
         val minBuf = AudioRecord.getMinBufferSize(
             rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
         val buf = ShortArray(2048)
+        val shownPhrase = if (phrase == "hey jarvis") "Hey Jarvis" else "Hey service"
         while (running) {
-            if (paused) {
-                Thread.sleep(300)
+            val reason = blockReason()
+            if (reason != null) {
+                // Locked or busy: the microphone is closed and the CPU lock is released.
+                holdLock(false)
+                showStatus(reason)
+                Thread.sleep(400)
                 continue
             }
+            holdLock(true)
+            showStatus("Say \"$shownPhrase\" to wake me")
             val ar = AudioRecord(
                 MediaRecorder.AudioSource.MIC, rate,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2
@@ -254,18 +380,18 @@ class WakeWordService : Service() {
             ar.startRecording()
             rec.reset()
             var woke = false
-            while (running && !paused) {
+            var lastCheck = SystemClock.uptimeMillis()
+            while (running) {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastCheck > 500) {
+                    lastCheck = now
+                    if (blockReason() != null) break
+                }
                 val n = ar.read(buf, 0, buf.size)
                 if (n <= 0) continue
                 val finished = rec.acceptWaveForm(buf, n)
                 val json = if (finished) rec.result else rec.partialResult
-                val text = try {
-                    val o = JSONObject(json)
-                    if (finished) o.optString("text") else o.optString("partial")
-                } catch (e: Exception) {
-                    ""
-                }
-                if (heardWakeWord(text)) {
+                if (isWake(json, finished, level())) {
                     woke = true
                     break
                 }
@@ -280,6 +406,7 @@ class WakeWordService : Service() {
                 handler.post { trigger() }
             }
         }
+        holdLock(false)
         rec.close()
         model.close()
     }
