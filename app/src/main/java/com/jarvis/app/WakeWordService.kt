@@ -9,7 +9,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
@@ -18,6 +20,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.LibVosk
@@ -97,8 +100,8 @@ object WakeModel {
     }
 }
 
-// Always listening for "Hey Jarvis". When it hears it, it opens the Jarvis overlay
-// (this needs Jarvis to be set as the default assistant).
+// Always listening for "Hey Jarvis". When it hears it, it opens the Jarvis overlay.
+// It stays quiet when the phone is locked, during calls, and when another app uses the microphone.
 class WakeWordService : Service() {
 
     companion object {
@@ -106,6 +109,9 @@ class WakeWordService : Service() {
         @Volatile private var instance: WakeWordService? = null
         private const val CHANNEL = "jarvis_wake"
         private const val NOTE_ID = 77
+        private const val ACTION_PAUSE = "com.jarvis.app.WAKE_PAUSE"
+        private const val ACTION_RESUME = "com.jarvis.app.WAKE_RESUME"
+        private const val ACTION_OFF = "com.jarvis.app.WAKE_OFF"
 
         fun start(ctx: Context) {
             try {
@@ -135,8 +141,11 @@ class WakeWordService : Service() {
 
     @Volatile var paused = false
     @Volatile var overlayOpen = false
+    @Volatile private var pausedUntil = 0L
+    @Volatile private var currentSession = 0
     private val handler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
+    private var overlay: WakeOverlay? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -150,8 +159,19 @@ class WakeWordService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         instance = this
+        when (intent?.action) {
+            ACTION_PAUSE -> pausedUntil = SystemClock.uptimeMillis() + 3600000L
+            ACTION_RESUME -> pausedUntil = 0L
+            ACTION_OFF -> {
+                getSharedPreferences("jarvis", MODE_PRIVATE).edit().putBoolean("wakeword", false).apply()
+                running = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
         try {
-            val n = buildNote("Starting...")
+            val n = buildNote(lastNote)
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             } else {
@@ -172,10 +192,26 @@ class WakeWordService : Service() {
         running = false
         instance = null
         try {
+            overlay?.dismiss(true)
+        } catch (e: Exception) {
+        }
+        try {
             wakeLock?.release()
         } catch (e: Exception) {
         }
         super.onDestroy()
+    }
+
+    private var lastNote = "Starting..."
+
+    private fun action(title: String, act: String, code: Int): Notification.Action {
+        val pi = PendingIntent.getService(
+            this, code, Intent(this, WakeWordService::class.java).setAction(act),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), title, pi
+        ).build()
     }
 
     private fun buildNote(text: String): Notification {
@@ -183,16 +219,23 @@ class WakeWordService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return Notification.Builder(this, CHANNEL)
+        val b = Notification.Builder(this, CHANNEL)
             .setContentTitle("Jarvis")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(open)
             .setOngoing(true)
-            .build()
+        if (pausedUntil > SystemClock.uptimeMillis()) {
+            b.addAction(action("Resume", ACTION_RESUME, 1))
+        } else {
+            b.addAction(action("Pause 1 hour", ACTION_PAUSE, 2))
+        }
+        b.addAction(action("Turn off", ACTION_OFF, 3))
+        return b.build()
     }
 
     private fun note(text: String) {
+        lastNote = text
         try {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTE_ID, buildNote(text))
@@ -230,8 +273,6 @@ class WakeWordService : Service() {
 
     private var vocab = HashSet<String>()
     private var phrase = "hey jarvis"      // the wake phrase actually used
-    private var lastActiveSeen = 0L
-    private var lastNote = ""
 
     // Reads the words the model knows. If it does not know "jarvis", it falls back to "hey service".
     private fun loadVocab() {
@@ -318,24 +359,52 @@ class WakeWordService : Service() {
 
     // ---------- When listening is allowed ----------
 
+    private var lastActiveSeen = 0L
+    private var lastOtherMic = 0L
+
+    // True if some other app is recording from the microphone right now.
+    private fun otherAppRecording(): Boolean {
+        return try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            am.activeRecordingConfigurations.any { c ->
+                val src = c.clientAudioSource
+                // Ignore the phone's own built-in hotword listening ("Hey Google" and similar).
+                c.clientAudioSessionId != currentSession && src != 1999 && src != 1998 && src != 1997
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun inCall(): Boolean {
+        return try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            am.mode != AudioManager.MODE_NORMAL
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     // Returns why Jarvis must NOT listen right now, or null if listening is fine.
     private fun blockReason(): String? {
-        if (paused) return "Paused while Jarvis is open"
+        val now = SystemClock.uptimeMillis()
+        if (pausedUntil > now) return "Paused by you. Tap Resume to listen again"
+        if (inCall()) return "Paused during a call"
         val km = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         if (!pm.isInteractive || km.isKeyguardLocked) return "Paused while the phone is locked"
-        val now = SystemClock.uptimeMillis()
+        if (paused) return "Paused while Jarvis is open"
         if (JarvisEngine.anyActive()) lastActiveSeen = now
         // Also wait a moment after Jarvis finishes talking, so he never hears himself.
         if (now - lastActiveSeen < 2000) return "Paused while Jarvis is working"
+        // Another app wants the microphone: let go of it and wait until that app is done.
+        if (otherAppRecording()) lastOtherMic = now
+        if (now - lastOtherMic < 1500) return "Paused while another app uses the microphone"
         return null
     }
 
     private fun showStatus(text: String) {
-        if (text != lastNote) {
-            lastNote = text
-            note(text)
-        }
+        if (text != lastNote) note(text)
     }
 
     private fun holdLock(on: Boolean) {
@@ -360,10 +429,11 @@ class WakeWordService : Service() {
         while (running) {
             val reason = blockReason()
             if (reason != null) {
-                // Locked or busy: the microphone is closed and the CPU lock is released.
+                // Blocked: the microphone is closed and the CPU lock is released.
                 holdLock(false)
+                currentSession = 0
                 showStatus(reason)
-                Thread.sleep(400)
+                Thread.sleep(300)
                 continue
             }
             holdLock(true)
@@ -377,13 +447,14 @@ class WakeWordService : Service() {
                 Thread.sleep(2000)
                 continue
             }
+            currentSession = ar.audioSessionId
             ar.startRecording()
             rec.reset()
             var woke = false
             var lastCheck = SystemClock.uptimeMillis()
             while (running) {
                 val now = SystemClock.uptimeMillis()
-                if (now - lastCheck > 500) {
+                if (now - lastCheck > 300) {
                     lastCheck = now
                     if (blockReason() != null) break
                 }
@@ -401,6 +472,7 @@ class WakeWordService : Service() {
             } catch (e: Exception) {
             }
             ar.release()
+            currentSession = 0
             if (woke) {
                 paused = true
                 handler.post { trigger() }
@@ -411,12 +483,24 @@ class WakeWordService : Service() {
         model.close()
     }
 
+    // Opens Jarvis. The overlay window is used when "Display over other apps" is allowed;
+    // otherwise it tries the assistant screen (needs Jarvis as default assistant).
     private fun trigger() {
+        if (Settings.canDrawOverlays(this)) {
+            try {
+                val o = overlay ?: WakeOverlay(this).also { overlay = it }
+                overlayOpen = true
+                o.show()
+                return
+            } catch (e: Exception) {
+                overlayOpen = false
+            }
+        }
         val shown = JarvisInteractionService.show()
         if (!shown) {
-            note("Set Jarvis as your default assistant so the wake word can open it")
+            note("Allow \"Display over other apps\" for Jarvis so the wake word can open it")
         }
-        // If the overlay never opened, start listening again.
+        // If nothing opened, start listening again.
         handler.postDelayed({
             if (!overlayOpen) paused = false
         }, 5000)
