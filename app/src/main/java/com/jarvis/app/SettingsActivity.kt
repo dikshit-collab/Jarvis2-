@@ -3,6 +3,7 @@ package com.jarvis.app
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
 import android.Manifest
@@ -119,6 +120,9 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, tip, Toast.LENGTH_LONG).show()
             buildRows()
         }
+
+        val overlayOk = Settings.canDrawOverlays(this)
+        addRow("DISPLAY OVER OTHER APPS", if (overlayOk) "ALLOWED" else "NOT ALLOWED") { openOverlaySettings() }
 
         val isDefault = isDefaultAssistant()
         addRow("DEFAULT ASSISTANT", if (isDefault) "JARVIS \u2713" else "NOT SET") {
@@ -241,9 +245,10 @@ class SettingsActivity : Activity() {
         val msg = StringBuilder()
         msg.append("Jarvis will listen for \"Hey Jarvis\" in the background. A small notification stays on while it does.\n\n")
         msg.append("- The first time, it downloads a 40 MB voice model, so keep internet on.\n")
-        if (!isDefaultAssistant()) {
-            msg.append("- Jarvis must be your DEFAULT ASSISTANT for the wake word to open it. Use the DEFAULT ASSISTANT option here.\n")
+        if (!Settings.canDrawOverlays(this)) {
+            msg.append("- Allow DISPLAY OVER OTHER APPS (option here) so the wake word can show Jarvis on top of other apps.\n")
         }
+        msg.append("- It pauses by itself when the phone is locked, during calls, and while another app uses the microphone.\n")
         msg.append("- It uses some battery. For best results set Jarvis to \"Unrestricted\" in the phone's battery settings.\n")
         msg.append("- After restarting the phone, open Jarvis once to start it again.")
         AlertDialog.Builder(this)
@@ -261,6 +266,18 @@ class SettingsActivity : Activity() {
                 enableWake()
             } else {
                 Toast.makeText(this, "The wake word needs the microphone permission", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun openOverlaySettings() {
+        Toast.makeText(this, "Allow Jarvis to display over other apps", Toast.LENGTH_LONG).show()
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (e2: Exception) {
             }
         }
     }
