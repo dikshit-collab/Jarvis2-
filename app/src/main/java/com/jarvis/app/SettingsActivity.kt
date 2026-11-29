@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputFilter
@@ -101,6 +104,9 @@ class SettingsActivity : Activity() {
             buildRows()
         }
 
+        val wake = prefs().getBoolean("wakeword", false)
+        addRow("WAKE WORD (\"HEY JARVIS\")", if (wake) "ON" else "OFF") { toggleWake(!wake) }
+
         val isDefault = isDefaultAssistant()
         addRow("DEFAULT ASSISTANT", if (isDefault) "JARVIS \u2713" else "NOT SET") {
             openAssistantSettings()
@@ -189,6 +195,61 @@ class SettingsActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    // ---------- Wake word ----------
+
+    private fun toggleWake(on: Boolean) {
+        if (!on) {
+            prefs().edit().putBoolean("wakeword", false).apply()
+            WakeWordService.stop(this)
+            buildRows()
+            return
+        }
+        val need = ArrayList<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            need.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            need.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (need.isNotEmpty()) {
+            requestPermissions(need.toTypedArray(), 20)
+            return
+        }
+        enableWake()
+    }
+
+    private fun enableWake() {
+        prefs().edit().putBoolean("wakeword", true).apply()
+        WakeWordService.start(this)
+        val msg = StringBuilder()
+        msg.append("Jarvis will listen for \"Hey Jarvis\" in the background. A small notification stays on while it does.\n\n")
+        msg.append("- The first time, it downloads a 40 MB voice model, so keep internet on.\n")
+        if (!isDefaultAssistant()) {
+            msg.append("- Jarvis must be your DEFAULT ASSISTANT for the wake word to open it. Use the DEFAULT ASSISTANT option here.\n")
+        }
+        msg.append("- It uses some battery. For best results set Jarvis to \"Unrestricted\" in the phone's battery settings.\n")
+        msg.append("- After restarting the phone, open Jarvis once to start it again.")
+        AlertDialog.Builder(this)
+            .setTitle("Wake word is on")
+            .setMessage(msg.toString())
+            .setPositiveButton("OK", null)
+            .show()
+        buildRows()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, perms, results)
+        if (code == 20) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                enableWake()
+            } else {
+                Toast.makeText(this, "The wake word needs the microphone permission", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun askKeys() {
