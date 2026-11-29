@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -86,6 +87,20 @@ class SettingsActivity : Activity() {
             buildRows()
         }
 
+        val profile = Memory.getProfile(this)
+        addRow("ABOUT ME", if (profile.isBlank()) "EMPTY" else "SAVED") { askProfile() }
+
+        val noteCount = Memory.notes(this).size
+        addRow("MEMORY", if (noteCount == 0) "EMPTY" else "$noteCount NOTES") {
+            startActivity(Intent(this, MemoryActivity::class.java))
+        }
+
+        val learn = prefs().getBoolean("autolearn", true)
+        addRow("AUTO-LEARNING", if (learn) "ON" else "OFF") {
+            prefs().edit().putBoolean("autolearn", !learn).apply()
+            buildRows()
+        }
+
         val isDefault = isDefaultAssistant()
         addRow("DEFAULT ASSISTANT", if (isDefault) "JARVIS \u2713" else "NOT SET") {
             openAssistantSettings()
@@ -153,6 +168,27 @@ class SettingsActivity : Activity() {
             } catch (e: Exception) {
             }
         }
+    }
+
+    // The user writes who they are, so Jarvis knows them from the first word.
+    private fun askProfile() {
+        val input = EditText(this)
+        input.filters = arrayOf(InputFilter.LengthFilter(600))
+        input.hint = "Name, work or studies, interests, family, how you like answers..."
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        input.setMinLines(5)
+        input.gravity = Gravity.TOP
+        input.setText(Memory.getProfile(this))
+        AlertDialog.Builder(this)
+            .setTitle("About me")
+            .setMessage("Saved on your phone. A short version is sent to Groq with each question. Do not write passwords or ID numbers.")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                Memory.setProfile(this, input.text.toString())
+                buildRows()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun askKeys() {
