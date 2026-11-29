@@ -45,6 +45,10 @@
             android:name=".NicknamesActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".MemoryActivity"
+            android:exported="false" />
+
         <service
             android:name=".JarvisInteractionService"
             android:label="Jarvis"
