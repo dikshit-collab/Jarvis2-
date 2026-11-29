@@ -118,6 +118,11 @@ class MainActivity : Activity(), JarvisUi {
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)))
 
         orb.setOnClickListener { toggle() }
+
+        // If the wake word is on, make sure it is listening.
+        if (prefs().getBoolean("wakeword", false) && !WakeWordService.running && engine.hasMic()) {
+            WakeWordService.start(this)
+        }
         setContentView(root)
 
         // The overlay asks the app to show a permission dialog (it cannot do that itself).
