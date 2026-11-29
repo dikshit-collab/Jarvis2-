@@ -41,6 +41,19 @@ class JarvisEngine(
     private val askPermissions: (Array<String>) -> Unit
 ) {
     private val main = Handler(Looper.getMainLooper())
+
+    companion object {
+        // All engines that exist (weakly held), so the wake word can tell when Jarvis is busy.
+        private val all: MutableSet<JarvisEngine> = java.util.Collections.synchronizedSet(
+            java.util.Collections.newSetFromMap(java.util.WeakHashMap<JarvisEngine, Boolean>())
+        )
+
+        fun anyActive(): Boolean = synchronized(all) { all.any { it.isActive() } }
+    }
+
+    init {
+        all.add(this)
+    }
     private var recorder: MediaRecorder? = null
     @Volatile private var recording = false
     @Volatile private var busy = false
