@@ -107,6 +107,19 @@ class SettingsActivity : Activity() {
         val wake = prefs().getBoolean("wakeword", false)
         addRow("WAKE WORD (\"HEY JARVIS\")", if (wake) "ON" else "OFF") { toggleWake(!wake) }
 
+        val level = prefs().getInt("wake_level", 1).coerceIn(0, 2)
+        addRow("WAKE WORD SENSITIVITY", listOf("STRICT", "NORMAL", "RELAXED")[level]) {
+            val next = (level + 1) % 3
+            prefs().edit().putInt("wake_level", next).apply()
+            val tip = when (next) {
+                0 -> "STRICT: fewest false wake-ups. Say only \"Hey Jarvis\" clearly."
+                1 -> "NORMAL: a balance. Works even inside a longer sentence."
+                else -> "RELAXED: wakes most easily, but may react to other words."
+            }
+            Toast.makeText(this, tip, Toast.LENGTH_LONG).show()
+            buildRows()
+        }
+
         val isDefault = isDefaultAssistant()
         addRow("DEFAULT ASSISTANT", if (isDefault) "JARVIS \u2713" else "NOT SET") {
             openAssistantSettings()
