@@ -22,7 +22,36 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 // Makes Jarvis show up in Android's "default assistant" list.
-class JarvisInteractionService : VoiceInteractionService()
+class JarvisInteractionService : VoiceInteractionService() {
+
+    companion object {
+        @Volatile
+        private var instance: JarvisInteractionService? = null
+
+        // Opens the Jarvis overlay without any touch (used by the wake word).
+        fun show(): Boolean {
+            val s = instance ?: return false
+            return try {
+                val args = Bundle()
+                args.putBoolean("wake", true)
+                s.showSession(args, 0)
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+    }
+
+    override fun onReady() {
+        super.onReady()
+        instance = this
+    }
+
+    override fun onShutdown() {
+        instance = null
+        super.onShutdown()
+    }
+}
 
 class JarvisSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession {
@@ -136,6 +165,7 @@ class JarvisSession(private val ctx: Context) : VoiceInteractionSession(ctx), Ja
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        WakeWordService.overlayOpened()
         handler.removeCallbacksAndMessages(null)
         try {
             val w = window?.window
@@ -167,10 +197,12 @@ class JarvisSession(private val ctx: Context) : VoiceInteractionSession(ctx), Ja
         super.onHide()
         handler.removeCallbacksAndMessages(null)
         engine?.overlayClosed()
+        WakeWordService.overlayClosed()
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        WakeWordService.overlayClosed()
         engine?.stopAll()
         super.onDestroy()
     }
