@@ -120,6 +120,14 @@ set_alarm - Extra fields: "hour" (0 to 23), "minute" (0 to 59), "label".
 set_timer - Extra fields: "seconds" (a number), "label".
 maps_search - show a place on the map. Extra field: "query".
 directions - navigate to a place. Extra field: "destination".
+phone - control the phone. Extra fields: "setting" and "value".
+  setting "flashlight": value "on", "off" or "toggle".
+  setting "volume": value "up", "down", "max", "min", "mute" or a number from 0 to 100. Optional field "stream": "media" (default), "ring" or "alarm".
+  setting "brightness": value "up", "down", "max", "min" or a number from 0 to 100.
+  setting "ringer": value "normal", "vibrate" or "silent".
+  setting "dnd" (Do Not Disturb): value "on" or "off".
+  setting "rotation" (auto-rotate): value "on" or "off".
+  setting "wifi", "bluetooth", "mobile_data", "airplane", "hotspot" or "location": opens that settings screen and the user taps the switch once. Say so in "say". No value needed.
 
 For commands, "say" is a short confirmation, like "Opening YouTube."
 If the user asks for something you cannot do on the phone (like subscribing to a channel or sending messages), use action "answer" and politely say you cannot do that yet.
@@ -869,7 +877,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         val nickLine = if (nicks.isEmpty()) "" else
             "\nThe user's contact nicknames: " + nicks + ". For call, set \"contact\" to the name or nickname " +
             "the user said, in English letters. Do not change it into a different name."
-        return basePrompt + memoryRules() + followUpRules() + Memory.promptBlock(ctx) + appLine + nickLine + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
+        return basePrompt + PhoneControl.batteryLine(ctx) + memoryRules() + followUpRules() + Memory.promptBlock(ctx) + appLine + nickLine + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
     }
 
     // Names of the apps on this phone (refreshed every 2 minutes).
