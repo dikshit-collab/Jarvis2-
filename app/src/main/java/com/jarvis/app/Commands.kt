@@ -49,6 +49,9 @@ object Commands {
                     return "Could not open the website"
                 }
             }
+            "phone" -> return PhoneControl.run(
+                a, o.optString("setting"), o.optString("value"), o.optString("stream")
+            )
             "call" -> return doCall(a, o.optString("contact"))
             "set_alarm" -> {
                 val h = o.optInt("hour", -1)
