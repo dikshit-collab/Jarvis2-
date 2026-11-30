@@ -108,6 +108,12 @@ class SettingsActivity : Activity() {
         val wake = prefs().getBoolean("wakeword", false)
         addRow("WAKE WORD (\"HEY JARVIS\")", if (wake) "ON" else "OFF") { toggleWake(!wake) }
 
+        val hey = prefs().getBoolean("wake_hey", true)
+        addRow("ALSO ACCEPT \"HEY JARVIS\"", if (hey) "ON" else "OFF") {
+            prefs().edit().putBoolean("wake_hey", !hey).apply()
+            buildRows()
+        }
+
         val level = prefs().getInt("wake_level", 1).coerceIn(0, 2)
         addRow("WAKE WORD SENSITIVITY", listOf("STRICT", "NORMAL", "RELAXED")[level]) {
             val next = (level + 1) % 3
@@ -248,7 +254,9 @@ class SettingsActivity : Activity() {
         prefs().edit().putBoolean("wakeword", true).apply()
         WakeWordService.start(this)
         val msg = StringBuilder()
-        msg.append("Jarvis will listen for \"Hey Jarvis\" in the background. A small notification stays on while it does.\n\n")
+        msg.append("Jarvis will listen in the background. A small notification stays on while it does.\n\n")
+        msg.append("- Say \"Jarvis alive\" (or \"Hi Jarvis alive\") for one command.\n")
+        msg.append("- Say \"Jarvis alive back\" and he keeps listening for your next command. Say goodbye or stay quiet to end it.\n")
         msg.append("- The first time, it downloads a 40 MB voice model, so keep internet on.\n")
         if (!Settings.canDrawOverlays(this)) {
             msg.append("- Allow DISPLAY OVER OTHER APPS (option here) so the wake word can show Jarvis on top of other apps.\n")
