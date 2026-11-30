@@ -63,11 +63,12 @@ class WakeOverlay(private val ctx: Context) : JarvisUi {
         engine.prepareGreetings()
     }
 
-    fun show() {
+    fun show(followUp: Boolean) {
         handler.removeCallbacksAndMessages(null)
         if (root == null) build()
         engine.stopAll()
         engine.allowListening = true
+        engine.followUp = followUp
         status("AT YOUR SERVICE")
         result("")
         if (engine.getKeys().isEmpty()) {
@@ -86,6 +87,7 @@ class WakeOverlay(private val ctx: Context) : JarvisUi {
     // cancel = true: stop everything. false: let a reply that is already being worked on finish.
     fun dismiss(cancel: Boolean) {
         handler.removeCallbacksAndMessages(null)
+        engine.followUp = false
         if (cancel) {
             engine.stopAll()
             engine.allowListening = false
