@@ -129,6 +129,11 @@ class SettingsActivity : Activity() {
             openAssistantSettings()
         }
 
+        val customGreetings = Greetings.custom(this).size
+        addRow("GREETING MESSAGES", if (customGreetings == 0) "DEFAULT" else "$customGreetings CUSTOM") {
+            startActivity(Intent(this, GreetingsActivity::class.java))
+        }
+
         val n = getKeys().size
         addRow("API KEYS", if (n == 0) "NOT SET" else "$n SAVED") { askKeys() }
 
