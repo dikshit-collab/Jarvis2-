@@ -29,11 +29,12 @@ class JarvisInteractionService : VoiceInteractionService() {
         private var instance: JarvisInteractionService? = null
 
         // Opens the Jarvis overlay without any touch (used by the wake word).
-        fun show(): Boolean {
+        fun show(followUp: Boolean = false): Boolean {
             val s = instance ?: return false
             return try {
                 val args = Bundle()
                 args.putBoolean("wake", true)
+                args.putBoolean("followup", followUp)
                 s.showSession(args, 0)
                 true
             } catch (e: Exception) {
@@ -177,6 +178,7 @@ class JarvisSession(private val ctx: Context) : VoiceInteractionSession(ctx), Ja
         val e = engine ?: return
         e.stopAll()
         e.allowListening = true
+        e.followUp = args?.getBoolean("followup", false) == true
         statusView?.text = "AT YOUR SERVICE"
         resultView?.text = ""
         resultView?.visibility = View.GONE
