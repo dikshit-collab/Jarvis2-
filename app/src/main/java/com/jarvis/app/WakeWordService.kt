@@ -259,6 +259,17 @@ class WakeWordService : Service() {
             val pm = getSystemService(POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jarvis:wake")
             note("Say \"Hey Jarvis\" to wake me")
+            // Get the overlay ready now, so it appears faster when you say "Hey Jarvis".
+            handler.post {
+                try {
+                    if (overlay == null && Settings.canDrawOverlays(this)) {
+                        val o = WakeOverlay(this)
+                        overlay = o
+                        o.prepare()
+                    }
+                } catch (e: Exception) {
+                }
+            }
             listenLoop(model)
         } catch (e: Exception) {
             note("Wake word stopped: " + (e.message ?: "error") + ". Turn it off and on in Settings to retry.")
