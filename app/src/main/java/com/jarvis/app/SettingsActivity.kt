@@ -130,6 +130,24 @@ class SettingsActivity : Activity() {
         val overlayOk = Settings.canDrawOverlays(this)
         addRow("DISPLAY OVER OTHER APPS", if (overlayOk) "ALLOWED" else "NOT ALLOWED") { openOverlaySettings() }
 
+        val canWrite = PhoneControl.canWriteSettings(this)
+        addRow("MODIFY SYSTEM SETTINGS", if (canWrite) "ALLOWED" else "NOT ALLOWED") {
+            Toast.makeText(this, "Needed for brightness and auto-rotate", Toast.LENGTH_LONG).show()
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (e: Exception) {
+            }
+        }
+
+        val dndOk = PhoneControl.hasDndAccess(this)
+        addRow("DO NOT DISTURB ACCESS", if (dndOk) "ALLOWED" else "NOT ALLOWED") {
+            Toast.makeText(this, "Needed for silent mode and Do Not Disturb", Toast.LENGTH_LONG).show()
+            try {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            } catch (e: Exception) {
+            }
+        }
+
         val isDefault = isDefaultAssistant()
         addRow("DEFAULT ASSISTANT", if (isDefault) "JARVIS \u2713" else "NOT SET") {
             openAssistantSettings()
