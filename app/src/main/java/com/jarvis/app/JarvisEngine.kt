@@ -65,6 +65,9 @@ class JarvisEngine(
     // The overlay turns this off when it is closed, so Jarvis never starts
     // listening invisibly in the background.
     @Volatile var allowListening = true
+
+    // When true, Jarvis listens again after answering (set by "Jarvis alive back").
+    @Volatile var followUp = false
     private var lastResult = ""
     private val END = ByteArray(0)
     private val END_TEXT = "\u0000"
@@ -526,7 +529,15 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                             }
                         }
                     }
-                    if (g == gen) finished()
+                    if (g == gen) {
+                        val ended = reply.optBoolean("end", false)
+                        if (followUp && !ended && allowListening) {
+                            // Hands-free conversation: listen for the next command.
+                            onUi { if (g == gen) startRecording() }
+                        } else {
+                            finished()
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 stopFlag = true
@@ -767,6 +778,12 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         return if (notes.isEmpty()) null else notes.joinToString("; ")
     }
 
+    private fun followUpRules(): String {
+        if (!followUp) return ""
+        return "\nThis is a hands-free conversation: you listen again after each answer. " +
+            "If the user says goodbye, thanks, that's all, stop or similar, say a short goodbye and add \"end\": true.\n"
+    }
+
     private fun memoryRules(): String {
         val sb = StringBuilder()
         sb.append("\nMEMORY:\n")
@@ -852,7 +869,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         val nickLine = if (nicks.isEmpty()) "" else
             "\nThe user's contact nicknames: " + nicks + ". For call, set \"contact\" to the name or nickname " +
             "the user said, in English letters. Do not change it into a different name."
-        return basePrompt + memoryRules() + Memory.promptBlock(ctx) + appLine + nickLine + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
+        return basePrompt + memoryRules() + followUpRules() + Memory.promptBlock(ctx) + appLine + nickLine + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
     }
 
     // Names of the apps on this phone (refreshed every 2 minutes).
