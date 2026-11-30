@@ -280,12 +280,12 @@ class WakeWordService : Service() {
         }
     }
 
-    // ---------- Deciding what counts as "Hey Jarvis" ----------
+    // ---------- Deciding which wake phrase was said ----------
 
     private var vocab = HashSet<String>()
-    private var phrase = "hey jarvis"      // the wake phrase actually used
+    private var key = "jarvis"        // the name word actually used ("service" if the model lacks "jarvis")
 
-    // Reads the words the model knows. If it does not know "jarvis", it falls back to "hey service".
+    // Reads the words the model knows. If it does not know "jarvis", it falls back to "service".
     private fun loadVocab() {
         vocab = HashSet()
         try {
@@ -295,14 +295,28 @@ class WakeWordService : Service() {
             }
         } catch (e: Exception) {
         }
-        phrase = if (vocab.isEmpty() || vocab.contains("jarvis")) "hey jarvis" else "hey service"
+        key = if (vocab.isEmpty() || vocab.contains("jarvis")) "jarvis" else "service"
     }
 
-    // The recognizer may only choose between the wake phrase, similar-sounding phrases
-    // (decoys, so they do not get mistaken for the wake phrase) and "[unk]" for everything else.
+    private fun ph(s: String) = s.replace("jarvis", key)
+
+    // "Jarvis alive back": answer, then keep listening for the next command.
+    private fun followPhrases() = listOf("hey jarvis alive back", "hi jarvis alive back", "jarvis alive back").map { ph(it) }
+
+    // "Jarvis alive": answer one command, then close.
+    private fun oncePhrases() = listOf("hey jarvis alive", "hi jarvis alive", "jarvis alive").map { ph(it) }
+
+    // "Hey Jarvis" also works, unless you turn it off in Settings.
+    private fun heyPhrases() = listOf("hey jarvis", "hi jarvis").map { ph(it) }
+
+    private fun heyEnabled() =
+        getSharedPreferences("jarvis", MODE_PRIVATE).getBoolean("wake_hey", true)
+
+    // The recognizer may only choose between the wake phrases, similar-sounding phrases
+    // (decoys, so they do not get mistaken for a wake phrase) and "[unk]" for everything else.
     private fun buildGrammar(): String {
-        val candidates = listOf(
-            phrase, "jarvis", "hey service", "hey travis", "hey harvest", "hey harvey",
+        val candidates = followPhrases() + oncePhrases() + heyPhrases() + listOf(
+            ph("jarvis"), "hey service", "hey travis", "hey harvest", "hey harvey",
             "hey there", "hey siri", "hey google", "ok google", "okay google", "hey alexa",
             "service", "travis", "harvest", "garbage", "nervous"
         )
@@ -319,26 +333,47 @@ class WakeWordService : Service() {
     private fun level(): Int =
         getSharedPreferences("jarvis", MODE_PRIVATE).getInt("wake_level", 1).coerceIn(0, 2)
 
+    // 0 = nothing, 1 = answer once, 2 = answer and keep listening.
+    // Only finished results count (half-finished guesses cause false wake-ups).
     // level 0 = strict, 1 = normal, 2 = relaxed
-    private fun isWake(json: String, finished: Boolean, level: Int): Boolean {
+    private fun wakeMode(json: String, finished: Boolean, level: Int): Int {
+        if (!finished) return 0
         val o = try {
             JSONObject(json)
         } catch (e: Exception) {
-            return false
+            return 0
         }
-        val key = phrase.substringAfter(' ')      // "jarvis"
-
-        if (!finished) {
-            // Half-finished guesses are unreliable. Only the relaxed level uses them.
-            if (level < 2) return false
-            return o.optString("partial").lowercase().contains(key)
-        }
-
         val text = o.optString("text").lowercase().trim()
-        val found = text.contains(phrase) || (level == 2 && text.contains(key))
-        if (!found) return false
-        if (level == 2) return true
+        if (text.isEmpty()) return 0
 
+        var mode = 0
+        var matched = ""
+        for (p in followPhrases()) {
+            if (text.contains(p)) {
+                mode = 2
+                matched = p
+                break
+            }
+        }
+        if (mode == 0) {
+            val once = if (heyEnabled()) oncePhrases() + heyPhrases() else oncePhrases()
+            for (p in once) {
+                if (text.contains(p)) {
+                    mode = 1
+                    matched = p
+                    break
+                }
+            }
+        }
+        if (mode == 0 && level == 2 && heyEnabled() && text.contains(key)) {
+            mode = 1
+            matched = key
+        }
+        if (mode == 0) return 0
+        if (level == 2) return mode
+
+        // Confidence and speed of the words of the phrase
+        val phraseWords = setOf("hey", "hi", key, "alive", "back")
         var minConf = 1.0
         var start = -1.0
         var end = -1.0
@@ -346,8 +381,7 @@ class WakeWordService : Service() {
         if (words != null) {
             for (i in 0 until words.length()) {
                 val w = words.optJSONObject(i) ?: continue
-                val word = w.optString("word")
-                if (word == "hey" || word == key) {
+                if (w.optString("word") in phraseWords) {
                     minConf = minOf(minConf, w.optDouble("conf", 1.0))
                     val s = w.optDouble("start", -1.0)
                     val e = w.optDouble("end", -1.0)
@@ -356,16 +390,16 @@ class WakeWordService : Service() {
                 }
             }
         }
-        if (level == 1) return minConf >= 0.5
+        if (level == 1) return if (minConf >= 0.5) mode else 0
 
         // Strict: only the wake phrase on its own, said at a normal speed, with good confidence.
-        if (text != phrase) return false
-        if (minConf < 0.8) return false
+        if (text != matched) return 0
+        if (minConf < 0.8) return 0
         if (start >= 0 && end > start) {
             val dur = end - start
-            if (dur < 0.35 || dur > 1.8) return false
+            if (dur < 0.35 || dur > 2.8) return 0
         }
-        return true
+        return mode
     }
 
     // ---------- When listening is allowed ----------
@@ -436,7 +470,7 @@ class WakeWordService : Service() {
             rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
         val buf = ShortArray(2048)
-        val shownPhrase = if (phrase == "hey jarvis") "Hey Jarvis" else "Hey service"
+        val shownName = if (key == "jarvis") "Jarvis" else "Service"
         while (running) {
             val reason = blockReason()
             if (reason != null) {
@@ -448,7 +482,7 @@ class WakeWordService : Service() {
                 continue
             }
             holdLock(true)
-            showStatus("Say \"$shownPhrase\" to wake me")
+            showStatus("Say \"$shownName alive\" (one command) or \"$shownName alive back\" (keeps listening)")
             val ar = AudioRecord(
                 MediaRecorder.AudioSource.MIC, rate,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2
@@ -461,7 +495,7 @@ class WakeWordService : Service() {
             currentSession = ar.audioSessionId
             ar.startRecording()
             rec.reset()
-            var woke = false
+            var wokeMode = 0
             var lastCheck = SystemClock.uptimeMillis()
             while (running) {
                 val now = SystemClock.uptimeMillis()
@@ -473,8 +507,9 @@ class WakeWordService : Service() {
                 if (n <= 0) continue
                 val finished = rec.acceptWaveForm(buf, n)
                 val json = if (finished) rec.result else rec.partialResult
-                if (isWake(json, finished, level())) {
-                    woke = true
+                val m = wakeMode(json, finished, level())
+                if (m != 0) {
+                    wokeMode = m
                     break
                 }
             }
@@ -484,9 +519,10 @@ class WakeWordService : Service() {
             }
             ar.release()
             currentSession = 0
-            if (woke) {
+            if (wokeMode != 0) {
                 paused = true
-                handler.post { trigger() }
+                val keepListening = wokeMode == 2
+                handler.post { trigger(keepListening) }
             }
         }
         holdLock(false)
@@ -496,18 +532,18 @@ class WakeWordService : Service() {
 
     // Opens Jarvis. The overlay window is used when "Display over other apps" is allowed;
     // otherwise it tries the assistant screen (needs Jarvis as default assistant).
-    private fun trigger() {
+    private fun trigger(followUp: Boolean) {
         if (Settings.canDrawOverlays(this)) {
             try {
                 val o = overlay ?: WakeOverlay(this).also { overlay = it }
                 overlayOpen = true
-                o.show()
+                o.show(followUp)
                 return
             } catch (e: Exception) {
                 overlayOpen = false
             }
         }
-        val shown = JarvisInteractionService.show()
+        val shown = JarvisInteractionService.show(followUp)
         if (!shown) {
             note("Allow \"Display over other apps\" for Jarvis so the wake word can open it")
         }
