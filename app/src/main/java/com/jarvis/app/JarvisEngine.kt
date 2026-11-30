@@ -122,10 +122,6 @@ For commands, "say" is a short confirmation, like "Opening YouTube."
 If the user asks for something you cannot do on the phone (like subscribing to a channel or sending messages), use action "answer" and politely say you cannot do that yet.
 """.trimIndent()
 
-    private val greetings = listOf(
-        "Hi boss, how may I help you?",
-        "Hi boss, what's on your mind?"
-    )
 
     // ---------- Small helpers ----------
 
@@ -255,7 +251,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
             return
         }
         takeFocus()
-        val line = greetings.random()
+        val line = Greetings.all(ctx).random()
         if (!voiceOn()) {
             setUi(0, "TAP THE CORE TO SPEAK", "JARVIS: $line", true)
             if (thenListen) startRecording() else finished()
@@ -267,11 +263,28 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         stopFlag = false
         ttsError = null
         setUi(0, "SPEAKING... TAP CORE TO STOP", "JARVIS: $line", false)
+
+        // The voice for this greeting is saved on the phone: play it right away.
+        val saved = Greetings.audioFile(ctx, voiceTag(), line)
         val q = LinkedBlockingQueue<String>()
-        q.put(line)
-        q.put(END_TEXT)
+        if (!saved.exists()) {
+            // Not saved yet: make it the slow way this time, and save it for next time.
+            q.put(line)
+            q.put(END_TEXT)
+            prepareGreetings()
+        }
         Thread {
-            speakStream(q, keys)
+            if (saved.exists()) {
+                try {
+                    AudioUtil.playWav(saved.readBytes()) { stopFlag }
+                } catch (e: Exception) {
+                    ttsError = "greeting: " + (e.message ?: e.toString())
+                } finally {
+                    speaking = false
+                }
+            } else {
+                speakStream(q, keys)
+            }
             val stopped = stopFlag
             onUi {
                 if (g == gen) {
@@ -279,6 +292,44 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                     ui.status("TAP THE CORE TO SPEAK")
                     if (thenListen && !stopped && allowListening) startRecording() else finished()
                 }
+            }
+        }.start()
+    }
+
+    private fun voiceTag() = ttsModel + "|" + ttsVoice
+
+    @Volatile private var preparing = false
+
+    // Downloads the voice of every greeting that is not saved yet (in the background).
+    fun prepareGreetings() {
+        val keys = getKeys()
+        if (keys.isEmpty() || preparing) return
+        val tag = voiceTag()
+        val texts = Greetings.all(ctx)
+        val missing = texts.filter { !Greetings.audioFile(ctx, tag, it).exists() }
+        if (missing.isEmpty()) {
+            Greetings.prune(ctx, tag, texts)
+            return
+        }
+        preparing = true
+        Thread {
+            try {
+                for (t in missing) {
+                    try {
+                        val bytes = withFailover(keys) { tts(it, t) }
+                        if (bytes.size > 2000) {
+                            val target = Greetings.audioFile(ctx, tag, t)
+                            val tmp = File(target.parentFile, target.name + ".tmp")
+                            tmp.writeBytes(bytes)
+                            tmp.renameTo(target)
+                        }
+                    } catch (e: Exception) {
+                        break
+                    }
+                }
+                Greetings.prune(ctx, tag, texts)
+            } finally {
+                preparing = false
             }
         }.start()
     }
