@@ -58,6 +58,11 @@ class WakeOverlay(private val ctx: Context) : JarvisUi {
         handler.postDelayed({ dismiss(false) }, 3000)
     }
 
+    // Called early: makes sure the greeting voices are saved on the phone.
+    fun prepare() {
+        engine.prepareGreetings()
+    }
+
     fun show() {
         handler.removeCallbacksAndMessages(null)
         if (root == null) build()
