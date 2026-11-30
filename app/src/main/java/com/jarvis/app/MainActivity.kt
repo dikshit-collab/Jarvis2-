@@ -140,6 +140,12 @@ class MainActivity : Activity(), JarvisUi {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Saves the voice of the greetings on the phone, so they play instantly.
+        engine.prepareGreetings()
+    }
+
     private fun toggle() {
         if (getKeys().isEmpty()) {
             startActivity(Intent(this, SettingsActivity::class.java).putExtra("open_keys", true))
