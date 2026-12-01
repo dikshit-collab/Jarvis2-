@@ -49,6 +49,7 @@ object Commands {
                     return "Could not open the website"
                 }
             }
+            "system" -> return SystemActions.run(a, o.optString("do"))
             "phone" -> return PhoneControl.run(
                 a, o.optString("setting"), o.optString("value"), o.optString("stream")
             )
