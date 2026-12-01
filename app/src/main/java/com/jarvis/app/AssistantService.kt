@@ -167,6 +167,7 @@ class JarvisSession(private val ctx: Context) : VoiceInteractionSession(ctx), Ja
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         WakeWordService.overlayOpened()
+        OverlayHub.hide = { hide() }
         handler.removeCallbacksAndMessages(null)
         try {
             val w = window?.window
@@ -199,6 +200,7 @@ class JarvisSession(private val ctx: Context) : VoiceInteractionSession(ctx), Ja
         super.onHide()
         handler.removeCallbacksAndMessages(null)
         engine?.overlayClosed()
+        OverlayHub.hide = null
         WakeWordService.overlayClosed()
     }
 
