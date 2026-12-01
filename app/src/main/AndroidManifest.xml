@@ -64,6 +64,9 @@
         <intent>
             <action android:name="android.settings.ACCESSIBILITY_SETTINGS" />
         </intent>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="com.instagram.android" />
     </queries>
 
     <application
@@ -105,6 +108,10 @@
 
         <activity
             android:name=".NicknamesActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".InstagramActivity"
             android:exported="false" />
 
         <activity
