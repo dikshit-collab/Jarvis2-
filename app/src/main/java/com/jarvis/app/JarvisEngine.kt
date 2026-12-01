@@ -20,6 +20,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -68,6 +69,9 @@ class JarvisEngine(
 
     // When true, Jarvis listens again after answering (set by "Jarvis alive back").
     @Volatile var followUp = false
+
+    // A message that is waiting for the user to say "yes" or "no".
+    @Volatile private var pending: PendingMsg? = null
     private var lastResult = ""
     private val END = ByteArray(0)
     private val END_TEXT = "\u0000"
@@ -128,6 +132,8 @@ phone - control the phone. Extra fields: "setting" and "value".
   setting "dnd" (Do Not Disturb): value "on" or "off".
   setting "rotation" (auto-rotate): value "on" or "off".
   setting "wifi", "bluetooth", "mobile_data", "airplane", "hotspot" or "location": opens that settings screen and the user taps the switch once. Say so in "say". No value needed.
+message - send a text message to a person on WhatsApp or Instagram. Extra fields: "app" ("whatsapp" or "instagram"; use "whatsapp" if the user did not say), "contact" (the name or nickname exactly as the user said it, in English letters) and "text" (the message, as the user said it, in English letters).
+  Nothing is sent yet. Your "say" must read the message back and ask for confirmation, for example: "Messaging Rahul on WhatsApp: I will be late. Say yes to confirm." The app sends it only after the user says yes.
 system - phone system buttons. Extra field: "do": "home" (go to the home screen), "back", "recents" (recent apps), "lock" (lock the phone), "screenshot", "notifications" (pull down the notification shade), "quick_settings" or "power_menu".
 
 For commands, "say" is a short confirmation, like "Opening YouTube."
@@ -225,6 +231,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
 
     // Stops everything right now (used when the overlay closes).
     fun stopAll() {
+        pending = null
         gen++
         stopFlag = true
         main.removeCallbacks(silenceCheck)
@@ -249,6 +256,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     // The overlay was closed: stop listening, but let a reply that is already
     // being worked on finish (so "open YouTube" still happens).
     fun overlayClosed() {
+        pending = null
         allowListening = false
         if (recording) cancelRecording("")
     }
@@ -426,6 +434,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
 
     // Stops recording and throws the audio away (used when nobody spoke).
     private fun cancelRecording(msg: String) {
+        pending = null
         main.removeCallbacks(silenceCheck)
         try {
             recorder?.stop()
@@ -458,9 +467,39 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                 val heard = withFailover(keys) { transcribeSmart(it) }
                 if (g != gen) return@Thread
                 if (heard.isEmpty()) {
+                    pending = null
                     setUi(0, "TAP THE CORE TO SPEAK", "(nothing heard)", true)
                     finished()
                 } else {
+                    // A message is waiting: is this "yes" or "no"?
+                    val waiting = pending
+                    if (waiting != null) {
+                        pending = null
+                        val fresh = SystemClock.uptimeMillis() - waitingSince < 90000L
+                        val ans = if (fresh) answerOf(heard) else 0
+                        if (ans != 0) {
+                            var spoken = "Okay, I will not send it."
+                            var note: String? = null
+                            if (ans > 0) {
+                                val env = CmdEnv(ctx, launch) { p -> onUi { askPermissions(p) } }
+                                val r = onUiWait { Messaging.send(env, waiting) }
+                                spoken = r?.spoken ?: "Sorry, I could not send it."
+                                note = r?.note
+                            }
+                            val shownText = "YOU: $heard\n\nJARVIS: $spoken" + (if (note != null) "\n\n($note)" else "")
+                            setUi(0, "JARVIS", shownText, true)
+                            if (voiceOn()) speakLocal(spoken, keys)
+                            if (g == gen) {
+                                if (followUp && allowListening) {
+                                    onUi { if (g == gen) startRecording() }
+                                } else {
+                                    finished()
+                                }
+                            }
+                            return@Thread
+                        }
+                    }
+
                     setUi(2, "THINKING...", "YOU: $heard", false)
                     val voice = voiceOn()
                     val textQueue = LinkedBlockingQueue<String>()
@@ -508,6 +547,26 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                     val reply = parseReply(raw)
                     val memNote = applyMemoryOps(reply)
                     val action = reply.optString("action", "answer")
+
+                    // A message is never sent right away: find the person, then ask for "yes".
+                    var confirmPrompt = false
+                    var preflightError: String? = null
+                    if (action == "message") {
+                        val env = CmdEnv(ctx, launch) { p -> onUi { askPermissions(p) } }
+                        val prep = onUiWait {
+                            Messaging.prepare(
+                                env, reply.optString("app"), reply.optString("contact"), reply.optString("text")
+                            )
+                        }
+                        val m = prep?.msg
+                        if (m != null) {
+                            pending = m
+                            waitingSince = SystemClock.uptimeMillis()
+                            confirmPrompt = true
+                        } else {
+                            preflightError = prep?.error ?: "I could not prepare that message"
+                        }
+                    }
                     var say = reply.optString("say", "").trim()
                     if (say.isEmpty()) {
                         say = if (action == "answer") raw else "Done."
@@ -517,7 +576,8 @@ If the user asks for something you cannot do on the phone (like subscribing to a
 
                     val used = prefs().getInt("idx", 0) + 1
                     val label = "JARVIS  (KEY $used OF ${keys.size})"
-                    val full = head + say + (if (memNote != null) "\n\n(" + memNote + ")" else "")
+                    val noteText = listOfNotNull(memNote, preflightError).joinToString("; ")
+                    val full = head + say + (if (noteText.isNotEmpty()) "\n\n(" + noteText + ")" else "")
                     val statusNow = if (voice && speaking) "SPEAKING... TAP CORE TO STOP" else label
                     setUi(0, statusNow, full, true)
 
@@ -527,6 +587,8 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                     if (voice) {
                         textQueue.put(END_TEXT)
                         speaker?.join()
+                        // The message could not be prepared (contact not found and so on): say why.
+                        if (preflightError != null) speakLocal(preflightError, keys)
                         val err = ttsError
                         onUi {
                             if (g == gen) {
@@ -540,7 +602,10 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                     }
                     if (g == gen) {
                         val ended = reply.optBoolean("end", false)
-                        if (followUp && !ended && allowListening) {
+                        if (confirmPrompt && allowListening) {
+                            // Waiting for "yes" or "no".
+                            onUi { if (g == gen) startRecording() }
+                        } else if (followUp && !ended && allowListening) {
                             // Hands-free conversation: listen for the next command.
                             onUi { if (g == gen) startRecording() }
                         } else {
@@ -559,6 +624,54 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         }.start()
     }
 
+    // ---------- Message confirmation helpers ----------
+
+    @Volatile private var waitingSince = 0L
+
+    // 1 = yes, -1 = no, 0 = something else.
+    private fun answerOf(text: String): Int {
+        val words = text.lowercase().replace(Regex("[^a-z ]"), " ").split(" ").filter { it.isNotEmpty() }
+        if (words.isEmpty() || words.size > 6) return 0
+        val yes = setOf(
+            "yes", "yeah", "yep", "yup", "sure", "confirm", "confirmed", "ok", "okay", "send",
+            "haan", "han", "ha", "correct", "right", "go", "do"
+        )
+        val no = setOf(
+            "no", "nope", "nah", "cancel", "stop", "dont", "don", "nahi", "nahin", "na", "wait", "never"
+        )
+        if (words.any { it in no }) return -1
+        if (words.any { it in yes }) return 1
+        return 0
+    }
+
+    // Runs on the main thread and waits for the result.
+    private fun <T> onUiWait(block: () -> T): T? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        var out: T? = null
+        val latch = CountDownLatch(1)
+        main.post {
+            try {
+                out = block()
+            } catch (e: Exception) {
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(8, TimeUnit.SECONDS)
+        return out
+    }
+
+    // Says one short sentence and waits until it has been spoken.
+    private fun speakLocal(text: String, keys: List<String>) {
+        val q = LinkedBlockingQueue<String>()
+        q.put(text)
+        q.put(END_TEXT)
+        speaking = true
+        stopFlag = false
+        ttsError = null
+        speakStream(q, keys)
+    }
+
     // ---------- Commands ----------
 
     private fun parseReply(raw: String): JSONObject {
@@ -574,7 +687,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     }
 
     private fun runAction(action: String, o: JSONObject) {
-        if (action == "answer") return
+        if (action == "answer" || action == "message") return
         onUi {
             val env = CmdEnv(ctx, launch, askPermissions)
             val note = try {
