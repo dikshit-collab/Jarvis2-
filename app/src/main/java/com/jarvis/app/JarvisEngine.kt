@@ -128,6 +128,7 @@ phone - control the phone. Extra fields: "setting" and "value".
   setting "dnd" (Do Not Disturb): value "on" or "off".
   setting "rotation" (auto-rotate): value "on" or "off".
   setting "wifi", "bluetooth", "mobile_data", "airplane", "hotspot" or "location": opens that settings screen and the user taps the switch once. Say so in "say". No value needed.
+system - phone system buttons. Extra field: "do": "home" (go to the home screen), "back", "recents" (recent apps), "lock" (lock the phone), "screenshot", "notifications" (pull down the notification shade), "quick_settings" or "power_menu".
 
 For commands, "say" is a short confirmation, like "Opening YouTube."
 If the user asks for something you cannot do on the phone (like subscribing to a channel or sending messages), use action "answer" and politely say you cannot do that yet.
