@@ -140,8 +140,17 @@ class MainActivity : Activity(), JarvisUi {
         }
     }
 
+    // Used by the screenshot command, so Jarvis is not in the picture.
+    private val hideSelf: () -> Unit = { moveTaskToBack(true) }
+
+    override fun onPause() {
+        super.onPause()
+        if (OverlayHub.hide === hideSelf) OverlayHub.hide = null
+    }
+
     override fun onResume() {
         super.onResume()
+        OverlayHub.hide = hideSelf
         // Saves the voice of the greetings on the phone, so they play instantly.
         engine.prepareGreetings()
     }
