@@ -69,6 +69,7 @@ class WakeOverlay(private val ctx: Context) : JarvisUi {
         engine.stopAll()
         engine.allowListening = true
         engine.followUp = followUp
+        OverlayHub.hide = { dismiss(false) }
         status("AT YOUR SERVICE")
         result("")
         if (engine.getKeys().isEmpty()) {
@@ -88,6 +89,7 @@ class WakeOverlay(private val ctx: Context) : JarvisUi {
     fun dismiss(cancel: Boolean) {
         handler.removeCallbacksAndMessages(null)
         engine.followUp = false
+        OverlayHub.hide = null
         if (cancel) {
             engine.stopAll()
             engine.allowListening = false
