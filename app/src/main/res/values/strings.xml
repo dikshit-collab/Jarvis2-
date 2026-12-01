@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_description">Lets Jarvis press Home, Back, lock the screen and take screenshots when you ask. It does not read your screen.</string>
+    <string name="accessibility_description">Lets Jarvis press Home and Back, lock the screen, take screenshots, and press Send in WhatsApp or Instagram after you confirm a message. It only looks at WhatsApp or Instagram for a few seconds after you say yes to a message.</string>
 </resources>
