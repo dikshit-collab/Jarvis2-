@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">Lets Jarvis press Home, Back, lock the screen and take screenshots when you ask. It does not read your screen.</string>
+</resources>
