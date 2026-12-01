@@ -130,6 +130,9 @@ class SettingsActivity : Activity() {
         val overlayOk = Settings.canDrawOverlays(this)
         addRow("DISPLAY OVER OTHER APPS", if (overlayOk) "ALLOWED" else "NOT ALLOWED") { openOverlaySettings() }
 
+        val accOn = JarvisAccessibilityService.instance != null
+        addRow("ACCESSIBILITY (LOCK, SCREENSHOT)", if (accOn) "ON" else "OFF") { showAccessibilityHelp() }
+
         val canWrite = PhoneControl.canWriteSettings(this)
         addRow("MODIFY SYSTEM SETTINGS", if (canWrite) "ALLOWED" else "NOT ALLOWED") {
             Toast.makeText(this, "Needed for brightness and auto-rotate", Toast.LENGTH_LONG).show()
@@ -299,6 +302,25 @@ class SettingsActivity : Activity() {
                 Toast.makeText(this, "The wake word needs the microphone permission", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun showAccessibilityHelp() {
+        val msg = "This lets Jarvis lock the phone, take screenshots, press Back and open recent apps. " +
+            "Jarvis does not read your screen. It only presses those buttons when you ask.\n\n" +
+            "1. Tap \"Open settings\", find Jarvis and switch it on.\n\n" +
+            "If the switch is greyed out or says \"restricted setting\" (common for apps installed outside the Play Store): " +
+            "go to your phone's Settings, Apps, Jarvis, tap the three dots at the top right, and choose \"Allow restricted settings\". Then try again."
+        AlertDialog.Builder(this)
+            .setTitle("Accessibility")
+            .setMessage(msg)
+            .setPositiveButton("Open settings") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } catch (e: Exception) {
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun openOverlaySettings() {
