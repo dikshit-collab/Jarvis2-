@@ -154,7 +154,7 @@ object Commands {
     }
 
     // How well does what you said match this name? 0 to 100.
-    private fun scoreName(said: String, label: String): Int {
+    fun scoreName(said: String, label: String): Int {
         val q = norm(said)
         val l = norm(label)
         if (q.isEmpty() || l.isEmpty()) return 0
@@ -169,7 +169,7 @@ object Commands {
     }
 
     // Scores the whole name and each word of it ("Google Maps" also matches "maps").
-    private fun scoreLabel(said: String, label: String): Int {
+    fun scoreLabel(said: String, label: String): Int {
         var best = scoreName(said, label)
         for (w in label.split(" ", "-", ".")) {
             if (w.length >= 3) best = maxOf(best, scoreName(said, w) - 3)
@@ -198,7 +198,7 @@ object Commands {
     // ---------- Calling (names do not have to be perfect) ----------
 
     private class PhoneRow(val contactId: Long, val name: String, val number: String, val type: Int)
-    private class Resolved(val number: String?, val name: String, val note: String)
+    class Resolved(val number: String?, val name: String, val note: String)
 
     private fun doCall(a: CmdEnv, target: String): String? {
         val t = target.trim()
@@ -250,7 +250,7 @@ object Commands {
     }
 
     // Finds the contact you meant: nicknames first, then names by sound and spelling.
-    private fun resolveContact(ctx: Context, said: String): Resolved {
+    fun resolveContact(ctx: Context, said: String): Resolved {
         val rows = loadContacts(ctx)
         if (rows.isEmpty()) return Resolved(null, "", "No contacts with phone numbers were found")
 
