@@ -156,6 +156,11 @@ class SettingsActivity : Activity() {
             openAssistantSettings()
         }
 
+        val instaCount = InstagramNames.all(this).size
+        addRow("INSTAGRAM USERNAMES", if (instaCount == 0) "NONE" else "$instaCount SAVED") {
+            startActivity(Intent(this, InstagramActivity::class.java))
+        }
+
         val customGreetings = Greetings.custom(this).size
         addRow("GREETING MESSAGES", if (customGreetings == 0) "DEFAULT" else "$customGreetings CUSTOM") {
             startActivity(Intent(this, GreetingsActivity::class.java))
@@ -305,8 +310,9 @@ class SettingsActivity : Activity() {
     }
 
     private fun showAccessibilityHelp() {
-        val msg = "This lets Jarvis lock the phone, take screenshots, press Back and open recent apps. " +
-            "Jarvis does not read your screen. It only presses those buttons when you ask.\n\n" +
+        val msg = "This lets Jarvis lock the phone, take screenshots, press Back, open recent apps, and press Send in WhatsApp or Instagram after you say yes to a message.\n\n" +
+            "Jarvis does not watch your screen. It only looks at WhatsApp or Instagram for a few seconds after you confirm a message, to find the message box and the Send button.\n\n" +
+            "If you turned this on before, switch Jarvis off and on again once so the new ability starts.\n\n" +
             "1. Tap \"Open settings\", find Jarvis and switch it on.\n\n" +
             "If the switch is greyed out or says \"restricted setting\" (common for apps installed outside the Play Store): " +
             "go to your phone's Settings, Apps, Jarvis, tap the three dots at the top right, and choose \"Allow restricted settings\". Then try again."
