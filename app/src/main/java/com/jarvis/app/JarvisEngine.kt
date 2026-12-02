@@ -93,7 +93,6 @@ class JarvisEngine(
     private val audioFile by lazy { File(ctx.cacheDir, "rec.m4a") }
     private val chatModel = "openai/gpt-oss-120b"
     private val ttsModel = "canopylabs/orpheus-v1-english"
-    private val ttsVoice = "autumn"
     private val history = ArrayList<Pair<String, String>>().apply { addAll(Memory.loadHistory(ctx)) }
 
     private val basePrompt = """
@@ -326,7 +325,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         }.start()
     }
 
-    private fun voiceTag() = ttsModel + "|" + ttsVoice
+    private fun voiceTag() = Voices.tag(ctx)
 
     @Volatile private var preparing = false
 
@@ -346,7 +345,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
             try {
                 for (t in missing) {
                     try {
-                        val bytes = withFailover(keys) { tts(it, t) }
+                        val bytes = synth(keys, t)
                         if (bytes.size > 2000) {
                             val target = Greetings.audioFile(ctx, tag, t)
                             val tmp = File(target.parentFile, target.name + ".tmp")
@@ -768,7 +767,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                         if (piece == END_TEXT) break
                         for (chunk in AudioUtil.splitForTts(piece)) {
                             if (stopFlag) break
-                            val bytes = withFailover(keys) { tts(it, chunk) }
+                            val bytes = synth(keys, chunk)
                             if (stopFlag) break
                             if (bytes.size < 2000) {
                                 throw Exception("voice audio too small (" + bytes.size + " bytes)")
@@ -801,11 +800,21 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         }
     }
 
+    // Makes the speech for a piece of text with the voice you chose.
+    private fun synth(keys: List<String>, text: String): ByteArray {
+        if (Voices.usePhone(ctx)) {
+            val b = PhoneVoice.synth(ctx, text)
+            if (b != null) return b
+            throw Exception("the phone voice is not available. Pick another voice in Settings")
+        }
+        return withFailover(keys) { tts(it, text) }
+    }
+
     private fun tts(key: String, text: String): ByteArray {
         val payload = JSONObject()
         payload.put("model", ttsModel)
         payload.put("input", text)
-        payload.put("voice", ttsVoice)
+        payload.put("voice", Voices.orpheusName(ctx))
         payload.put("response_format", "wav")
 
         val conn = URL("https://api.groq.com/openai/v1/audio/speech")
