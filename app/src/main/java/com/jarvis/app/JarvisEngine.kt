@@ -75,6 +75,12 @@ class JarvisEngine(
 
     // A schedule that is waiting for the user to say "yes" or "no".
     @Volatile private var pendingSchedule: Schedule? = null
+
+    // A screen task that waits for "yes", and a command (power off, restart) that waits for "yes".
+    @Volatile private var pendingAgent: AgentRun? = null
+    @Volatile private var pendingCmd: JSONObject? = null
+    @Volatile private var agentActive = false
+    @Volatile private var agentStop = false
     private var lastResult = ""
     private val END = ByteArray(0)
     private val END_TEXT = "\u0000"
@@ -92,6 +98,7 @@ class JarvisEngine(
 
     private val audioFile by lazy { File(ctx.cacheDir, "rec.m4a") }
     private val chatModel = "openai/gpt-oss-120b"
+    private val agentModel = "openai/gpt-oss-20b"
     private val ttsModel = "canopylabs/orpheus-v1-english"
     private val history = ArrayList<Pair<String, String>>().apply { addAll(Memory.loadHistory(ctx)) }
 
@@ -136,6 +143,9 @@ phone - control the phone. Extra fields: "setting" and "value".
   setting "wifi", "bluetooth", "mobile_data", "airplane", "hotspot" or "location": opens that settings screen and the user taps the switch once. Say so in "say". No value needed.
 message - send a text message to a person on WhatsApp or Instagram. Extra fields: "app" ("whatsapp" or "instagram"; use "whatsapp" if the user did not say), "contact" (the name or nickname exactly as the user said it, in English letters) and "text" (the message, as the user said it, in English letters).
   Nothing is sent yet. Your "say" must read the message back and ask for confirmation, for example: "Messaging Rahul on WhatsApp: I will be late. Say yes to confirm." The app sends it only after the user says yes.
+agent - do a task on the phone screen like a person: open apps, tap, search, type, scroll. Use it for multi-step requests such as "open YouTube, search Mr Beast and subscribe to his channel", "turn off Bluetooth in settings", "like the first video". Extra field: "goal" (the whole task in one sentence). In "say", give a short acknowledgement like "On it, boss."
+read - tell the user what they received or what is on the screen. Extra fields: "source" ("notifications" for messages and alerts the user received, or "screen" for what is on the screen right now) and "question" (what the user wants to know, for example "What was the last message from Rahul?"). In "say", give a short acknowledgement like "Let me check, boss."
+power - switch off or restart the phone. Extra field: "mode": "off" or "restart". Your "say" must ask for confirmation, for example "Shall I switch off the phone? Say yes to confirm."
 schedule - do something LATER, at a time the user says. Examples: "message Komal happy birthday day after tomorrow at 9 am", "call Mom tomorrow at 7 pm", "remind me to take medicine at 8 pm", "turn on silent mode at 10 pm". Extra fields:
   "when": the exact local date and time as "YYYY-MM-DD HH:mm" (24-hour), worked out from the current date and time given below.
   "task": an object with the action to do then, written like a normal command, for example {"action":"message","app":"whatsapp","contact":"Komal","text":"Happy birthday Komal"} or {"action":"call","contact":"Mom"} or {"action":"remind","text":"take medicine"} or {"action":"phone","setting":"ringer","value":"silent"}.
@@ -219,6 +229,10 @@ If the user asks for something you cannot do on the phone (like subscribing to a
 
     // Tap on the orb.
     fun toggle() {
+        if (agentActive) {
+            agentStop = true
+            return
+        }
         if (speaking) {
             stopFlag = true
             return
@@ -240,6 +254,8 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     fun stopAll() {
         pending = null
         pendingSchedule = null
+        pendingAgent = null
+        pendingCmd = null
         gen++
         stopFlag = true
         main.removeCallbacks(silenceCheck)
@@ -266,6 +282,8 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     fun overlayClosed() {
         pending = null
         pendingSchedule = null
+        pendingAgent = null
+        pendingCmd = null
         allowListening = false
         if (recording) cancelRecording("")
     }
@@ -445,6 +463,8 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     private fun cancelRecording(msg: String) {
         pending = null
         pendingSchedule = null
+        pendingAgent = null
+        pendingCmd = null
         main.removeCallbacks(silenceCheck)
         try {
             recorder?.stop()
@@ -479,20 +499,33 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                 if (heard.isEmpty()) {
                     pending = null
                     pendingSchedule = null
+                    pendingAgent = null
+                    pendingCmd = null
                     setUi(0, "TAP THE CORE TO SPEAK", "(nothing heard)", true)
                     finished()
                 } else {
-                    // A message or a schedule is waiting: is this "yes" or "no"?
+                    // Something is waiting for a "yes" or "no".
                     val waiting = pending
                     val waitingSch = pendingSchedule
-                    if (waiting != null || waitingSch != null) {
+                    val waitingAgent = pendingAgent
+                    val waitingCmd = pendingCmd
+                    if (waiting != null || waitingSch != null || waitingAgent != null || waitingCmd != null) {
                         pending = null
                         pendingSchedule = null
+                        pendingAgent = null
+                        pendingCmd = null
                         val fresh = SystemClock.uptimeMillis() - waitingSince < 90000L
                         val ans = if (fresh) answerOf(heard) else 0
                         if (ans != 0) {
-                            var spoken = if (waitingSch != null) "Okay, I will not schedule it." else "Okay, I will not send it."
+                            var spoken = when {
+                                waitingSch != null -> "Okay, I will not schedule it."
+                                waitingAgent != null -> "Okay, I stopped."
+                                waitingCmd != null -> "Okay, I will not do it."
+                                else -> "Okay, I will not send it."
+                            }
                             var note: String? = null
+                            var listenAgain = false
+                            var powerMode: String? = null
                             if (ans > 0) {
                                 if (waiting != null) {
                                     val env = CmdEnv(ctx, launch) { p -> onUi { askPermissions(p) } }
@@ -503,13 +536,33 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                                     val r = onUiWait { Schedules.confirm(ctx, waitingSch) { p -> onUi { askPermissions(p) } } }
                                     spoken = r?.first ?: "Sorry, I could not schedule it."
                                     note = r?.second
+                                } else if (waitingCmd != null) {
+                                    powerMode = waitingCmd.optString("mode", "off")
+                                    spoken = if (powerMode == "restart") "Restarting now. See you in a moment, boss."
+                                    else "Switching off. Goodbye, boss."
+                                } else if (waitingAgent != null) {
+                                    setUi(2, "WORKING...", "YOU: $heard", false)
+                                    val out = runAgent(waitingAgent, true, keys, g)
+                                    spoken = out.say
+                                    if (out.kind == "confirm") {
+                                        pendingAgent = waitingAgent
+                                        waitingSince = SystemClock.uptimeMillis()
+                                        listenAgain = true
+                                    }
                                 }
                             }
                             val shownText = "YOU: $heard\n\nJARVIS: $spoken" + (if (note != null) "\n\n($note)" else "")
                             setUi(0, "JARVIS", shownText, true)
                             if (voiceOn()) speakLocal(spoken, keys)
+                            if (powerMode != null) {
+                                val env = CmdEnv(ctx, launch) { p -> onUi { askPermissions(p) } }
+                                val r = SystemActions.power(env, powerMode == "restart")
+                                if (r != null) setUi(0, "JARVIS", shownText + "\n\n($r)", true)
+                            }
                             if (g == gen) {
-                                if (followUp && allowListening) {
+                                if (listenAgain && allowListening) {
+                                    onUi { if (g == gen) startRecording() }
+                                } else if (followUp && allowListening) {
                                     onUi { if (g == gen) startRecording() }
                                 } else {
                                     finished()
@@ -638,6 +691,41 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                             }
                         }
                     }
+                    // Tasks that use the screen: reading it, or doing things on it.
+                    var extra: String? = null
+                    if (g == gen) {
+                        try {
+                            when (action) {
+                                "read" -> {
+                                    setUi(2, "READING...", null, false)
+                                    extra = doRead(reply, keys)
+                                }
+                                "agent" -> {
+                                    val run = AgentRun(reply.optString("goal").ifBlank { heard })
+                                    val out = runAgent(run, false, keys, g)
+                                    if (out.kind == "confirm") {
+                                        pendingAgent = run
+                                        waitingSince = SystemClock.uptimeMillis()
+                                        confirmPrompt = true
+                                    }
+                                    extra = out.say
+                                }
+                                "power" -> {
+                                    pendingCmd = reply
+                                    waitingSince = SystemClock.uptimeMillis()
+                                    confirmPrompt = true
+                                }
+                            }
+                        } catch (e: Exception) {
+                            extra = "Sorry, that did not work. " + (e.message ?: "")
+                        }
+                    }
+                    val extraText = extra
+                    if (extraText != null && g == gen) {
+                        setUi(0, label, full + "\n\n" + extraText, true)
+                        if (voice) speakLocal(extraText, keys)
+                    }
+
                     if (g == gen) {
                         val ended = reply.optBoolean("end", false)
                         if (confirmPrompt && allowListening) {
@@ -699,6 +787,96 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         return out
     }
 
+    // ---------- Screen tasks: reading and doing ----------
+
+    // A request with a system prompt (used for reading answers and for screen tasks).
+    private fun chatWith(key: String, model: String, system: String, user: String, maxTokens: Int): String {
+        val messages = JSONArray()
+        messages.put(JSONObject().put("role", "system").put("content", system))
+        messages.put(JSONObject().put("role", "user").put("content", user))
+        val payload = JSONObject()
+        payload.put("model", model)
+        payload.put("messages", messages)
+        payload.put("temperature", 0.2)
+        payload.put("max_tokens", maxTokens)
+        if (model.startsWith("openai/gpt-oss")) payload.put("reasoning_effort", "low")
+
+        val conn = URL("https://api.groq.com/openai/v1/chat/completions")
+            .openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.connectTimeout = 15000
+        conn.readTimeout = 60000
+        conn.setRequestProperty("Authorization", "Bearer $key")
+        conn.setRequestProperty("Content-Type", "application/json")
+        val os = conn.outputStream
+        os.write(payload.toString().toByteArray())
+        os.close()
+
+        val code = conn.responseCode
+        if (code == 429 || code == 401 || code == 403) throw KeyException("Error $code")
+        val body = (if (code in 200..299) conn.inputStream else conn.errorStream).bufferedReader().readText()
+        if (code !in 200..299) throw Exception("Error $code: " + body.take(150))
+        return JSONObject(body).getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").optString("content", "").trim()
+    }
+
+    // The smaller model is tried first (faster and with its own rate limit).
+    private fun agentLlm(keys: List<String>, system: String, user: String): String {
+        return try {
+            withFailover(keys) { chatWith(it, agentModel, system, user, 400) }
+        } catch (e: Exception) {
+            withFailover(keys) { chatWith(it, chatModel, system, user, 400) }
+        }
+    }
+
+    private fun runAgent(run: AgentRun, approved: Boolean, keys: List<String>, g: Int): AgentOutcome {
+        val env = CmdEnv(ctx, launch) { p -> onUi { askPermissions(p) } }
+        agentStop = false
+        agentActive = true
+        busy = true
+        onUi { OverlayHub.passThrough?.invoke(true) }
+        try {
+            return ScreenAgent.run(
+                ctx, env, run, approved,
+                { sys, usr -> agentLlm(keys, sys, usr) },
+                { t -> onUi { if (g == gen) ui.status(t) } },
+                { g != gen || agentStop }
+            )
+        } finally {
+            onUi { OverlayHub.passThrough?.invoke(false) }
+            agentActive = false
+            busy = false
+        }
+    }
+
+    // "What was the message from Rahul?": reads notifications or the screen and answers.
+    private fun doRead(reply: JSONObject, keys: List<String>): String {
+        val source = reply.optString("source", "notifications").lowercase()
+        val question = reply.optString("question").ifBlank { "What is on it?" }
+        val content = StringBuilder()
+        if (source.contains("notif") || source == "both") {
+            if (!Reader.notificationsOn(ctx)) {
+                return "Turn on Notification access for Jarvis in Settings, then ask me again."
+            }
+            content.append("NOTIFICATIONS (app | title | text):\n").append(Reader.notifications()).append("\n")
+        }
+        if (source.contains("screen") || source == "both") {
+            val s = Reader.screen()
+            if (s.isEmpty()) return "Turn on Accessibility for Jarvis in Settings, then ask me again."
+            content.append("SCREEN:\n").append(s)
+        }
+        if (content.isBlank()) return "I could not read anything."
+        val system = "You answer questions about content from the user's phone. Use only the content given. " +
+            "Answer in one to three short spoken sentences in plain English letters, no markdown. " +
+            "If the answer is not in the content, say you could not find it."
+        return try {
+            withFailover(keys) { chatWith(it, chatModel, system, "Question: $question\n\n$content", 300) }
+        } catch (e: Exception) {
+            "Sorry, I could not read that."
+        }
+    }
+
     // Says a sentence out loud (used by scheduled reminders).
     fun say(text: String) {
         val keys = getKeys()
@@ -732,7 +910,9 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     }
 
     private fun runAction(action: String, o: JSONObject) {
-        if (action == "answer" || action == "message" || action == "schedule") return
+        if (action == "answer" || action == "message" || action == "schedule" ||
+            action == "read" || action == "agent" || action == "power"
+        ) return
         onUi {
             val env = CmdEnv(ctx, launch, askPermissions)
             val note = try {
