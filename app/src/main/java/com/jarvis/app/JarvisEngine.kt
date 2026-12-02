@@ -72,6 +72,9 @@ class JarvisEngine(
 
     // A message that is waiting for the user to say "yes" or "no".
     @Volatile private var pending: PendingMsg? = null
+
+    // A schedule that is waiting for the user to say "yes" or "no".
+    @Volatile private var pendingSchedule: Schedule? = null
     private var lastResult = ""
     private val END = ByteArray(0)
     private val END_TEXT = "\u0000"
@@ -134,6 +137,11 @@ phone - control the phone. Extra fields: "setting" and "value".
   setting "wifi", "bluetooth", "mobile_data", "airplane", "hotspot" or "location": opens that settings screen and the user taps the switch once. Say so in "say". No value needed.
 message - send a text message to a person on WhatsApp or Instagram. Extra fields: "app" ("whatsapp" or "instagram"; use "whatsapp" if the user did not say), "contact" (the name or nickname exactly as the user said it, in English letters) and "text" (the message, as the user said it, in English letters).
   Nothing is sent yet. Your "say" must read the message back and ask for confirmation, for example: "Messaging Rahul on WhatsApp: I will be late. Say yes to confirm." The app sends it only after the user says yes.
+schedule - do something LATER, at a time the user says. Examples: "message Komal happy birthday day after tomorrow at 9 am", "call Mom tomorrow at 7 pm", "remind me to take medicine at 8 pm", "turn on silent mode at 10 pm". Extra fields:
+  "when": the exact local date and time as "YYYY-MM-DD HH:mm" (24-hour), worked out from the current date and time given below.
+  "task": an object with the action to do then, written like a normal command, for example {"action":"message","app":"whatsapp","contact":"Komal","text":"Happy birthday Komal"} or {"action":"call","contact":"Mom"} or {"action":"remind","text":"take medicine"} or {"action":"phone","setting":"ringer","value":"silent"}.
+  "summary": a few words describing the task.
+  Set "say" to "" (empty) for schedule. The app reads the details back and asks the user to say yes. If the user gave no time, ask for it with action "answer".
 system - phone system buttons. Extra field: "do": "home" (go to the home screen), "back", "recents" (recent apps), "lock" (lock the phone), "screenshot", "notifications" (pull down the notification shade), "quick_settings" or "power_menu".
 
 For commands, "say" is a short confirmation, like "Opening YouTube."
@@ -232,6 +240,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     // Stops everything right now (used when the overlay closes).
     fun stopAll() {
         pending = null
+        pendingSchedule = null
         gen++
         stopFlag = true
         main.removeCallbacks(silenceCheck)
@@ -257,6 +266,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     // being worked on finish (so "open YouTube" still happens).
     fun overlayClosed() {
         pending = null
+        pendingSchedule = null
         allowListening = false
         if (recording) cancelRecording("")
     }
@@ -435,6 +445,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     // Stops recording and throws the audio away (used when nobody spoke).
     private fun cancelRecording(msg: String) {
         pending = null
+        pendingSchedule = null
         main.removeCallbacks(silenceCheck)
         try {
             recorder?.stop()
@@ -468,23 +479,32 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                 if (g != gen) return@Thread
                 if (heard.isEmpty()) {
                     pending = null
+                    pendingSchedule = null
                     setUi(0, "TAP THE CORE TO SPEAK", "(nothing heard)", true)
                     finished()
                 } else {
-                    // A message is waiting: is this "yes" or "no"?
+                    // A message or a schedule is waiting: is this "yes" or "no"?
                     val waiting = pending
-                    if (waiting != null) {
+                    val waitingSch = pendingSchedule
+                    if (waiting != null || waitingSch != null) {
                         pending = null
+                        pendingSchedule = null
                         val fresh = SystemClock.uptimeMillis() - waitingSince < 90000L
                         val ans = if (fresh) answerOf(heard) else 0
                         if (ans != 0) {
-                            var spoken = "Okay, I will not send it."
+                            var spoken = if (waitingSch != null) "Okay, I will not schedule it." else "Okay, I will not send it."
                             var note: String? = null
                             if (ans > 0) {
-                                val env = CmdEnv(ctx, launch) { p -> onUi { askPermissions(p) } }
-                                val r = onUiWait { Messaging.send(env, waiting) }
-                                spoken = r?.spoken ?: "Sorry, I could not send it."
-                                note = r?.note
+                                if (waiting != null) {
+                                    val env = CmdEnv(ctx, launch) { p -> onUi { askPermissions(p) } }
+                                    val r = onUiWait { Messaging.send(env, waiting) }
+                                    spoken = r?.spoken ?: "Sorry, I could not send it."
+                                    note = r?.note
+                                } else if (waitingSch != null) {
+                                    val r = onUiWait { Schedules.confirm(ctx, waitingSch) { p -> onUi { askPermissions(p) } } }
+                                    spoken = r?.first ?: "Sorry, I could not schedule it."
+                                    note = r?.second
+                                }
                             }
                             val shownText = "YOU: $heard\n\nJARVIS: $spoken" + (if (note != null) "\n\n($note)" else "")
                             setUi(0, "JARVIS", shownText, true)
@@ -571,8 +591,27 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                     if (say.isEmpty()) {
                         say = if (action == "answer") raw else "Done."
                     }
+                    // "Do this later": the app reads the details back itself, then waits for "yes".
+                    var sayHandled = false
+                    if (action == "schedule") {
+                        val env = CmdEnv(ctx, launch) { p -> onUi { askPermissions(p) } }
+                        val built = onUiWait { Schedules.build(env, reply) }
+                        val sc = built?.schedule
+                        if (sc != null) {
+                            pendingSchedule = sc
+                            waitingSince = SystemClock.uptimeMillis()
+                            confirmPrompt = true
+                            say = built?.confirmText ?: ""
+                        } else {
+                            preflightError = built?.error ?: "I could not set that up"
+                            say = "Sorry, boss."
+                        }
+                        if (voice) textQueue.put(say)
+                        sayHandled = true
+                    }
+
                     // Model ignored the JSON format: nothing was streamed, so speak it now.
-                    if (!streamer.sayFound && voice) textQueue.put(say)
+                    if (!sayHandled && !streamer.sayFound && voice) textQueue.put(say)
 
                     val used = prefs().getInt("idx", 0) + 1
                     val label = "JARVIS  (KEY $used OF ${keys.size})"
@@ -661,6 +700,13 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         return out
     }
 
+    // Says a sentence out loud (used by scheduled reminders).
+    fun say(text: String) {
+        val keys = getKeys()
+        if (keys.isEmpty() || !voiceOn()) return
+        Thread { speakLocal(text, keys) }.start()
+    }
+
     // Says one short sentence and waits until it has been spoken.
     private fun speakLocal(text: String, keys: List<String>) {
         val q = LinkedBlockingQueue<String>()
@@ -687,7 +733,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     }
 
     private fun runAction(action: String, o: JSONObject) {
-        if (action == "answer" || action == "message") return
+        if (action == "answer" || action == "message" || action == "schedule") return
         onUi {
             val env = CmdEnv(ctx, launch, askPermissions)
             val note = try {
@@ -981,7 +1027,8 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     }
 
     private fun buildSystemPrompt(): String {
-        val now = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH).format(Date())
+        val now = SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH).format(Date()) +
+            " (date as YYYY-MM-DD: " + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ")"
         val apps = joinLimited(appNames(), 2500)
         val appLine = if (apps.isEmpty()) "" else
             "\nApps installed on this phone: " + apps + ".\n" +
