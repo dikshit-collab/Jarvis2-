@@ -70,6 +70,7 @@ class WakeOverlay(private val ctx: Context) : JarvisUi {
         engine.allowListening = true
         engine.followUp = followUp
         OverlayHub.hide = { dismiss(false) }
+        OverlayHub.passThrough = { on -> setPassThrough(on) }
         status("AT YOUR SERVICE")
         result("")
         if (engine.getKeys().isEmpty()) {
@@ -90,6 +91,7 @@ class WakeOverlay(private val ctx: Context) : JarvisUi {
         handler.removeCallbacksAndMessages(null)
         engine.followUp = false
         OverlayHub.hide = null
+        OverlayHub.passThrough = null
         if (cancel) {
             engine.stopAll()
             engine.allowListening = false
@@ -108,6 +110,17 @@ class WakeOverlay(private val ctx: Context) : JarvisUi {
         statusView = null
         resultView = null
         WakeWordService.overlayClosed()
+    }
+
+    private fun setPassThrough(on: Boolean) {
+        val r = root ?: return
+        try {
+            val lp = r.layoutParams as WindowManager.LayoutParams
+            lp.flags = if (on) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            wm.updateViewLayout(r, lp)
+        } catch (e: Exception) {
+        }
     }
 
     private fun askInApp(perms: Array<String>) {
