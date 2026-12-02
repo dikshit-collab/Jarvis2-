@@ -156,6 +156,11 @@ class SettingsActivity : Activity() {
             openAssistantSettings()
         }
 
+        val waitingCount = Schedules.all(this).count { it.status == "waiting" || it.status == "due" }
+        addRow("SCHEDULES", if (waitingCount == 0) "NONE" else "$waitingCount UPCOMING") {
+            startActivity(Intent(this, SchedulesActivity::class.java))
+        }
+
         val instaCount = InstagramNames.all(this).size
         addRow("INSTAGRAM USERNAMES", if (instaCount == 0) "NONE" else "$instaCount SAVED") {
             startActivity(Intent(this, InstagramActivity::class.java))
