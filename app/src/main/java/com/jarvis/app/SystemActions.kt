@@ -12,6 +12,10 @@ import android.provider.Settings
 object OverlayHub {
     @Volatile
     var hide: (() -> Unit)? = null
+
+    // While Jarvis taps on the screen, his own card must not catch the taps.
+    @Volatile
+    var passThrough: ((Boolean) -> Unit)? = null
 }
 
 // Home, back, recents, lock, screenshot and the notification shade.
@@ -23,6 +27,12 @@ object SystemActions {
         } catch (e: Exception) {
         }
         return "Turn on Jarvis in Accessibility settings, then ask me again"
+    }
+
+    // Switches the phone off or restarts it, through the power menu.
+    fun power(a: CmdEnv, restart: Boolean): String? {
+        val svc = JarvisAccessibilityService.instance ?: return needAccessibility(a)
+        return if (svc.powerMenu(restart)) null else "I could not use the power menu on this phone"
     }
 
     fun run(a: CmdEnv, what: String): String? {
