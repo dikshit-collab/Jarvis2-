@@ -151,6 +151,7 @@ class MainActivity : Activity(), JarvisUi {
     override fun onResume() {
         super.onResume()
         OverlayHub.hide = hideSelf
+        ScheduleRunner.runDue(this)
         // Saves the voice of the greetings on the phone, so they play instantly.
         engine.prepareGreetings()
     }
