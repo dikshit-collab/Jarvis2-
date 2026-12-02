@@ -134,8 +134,23 @@ class SettingsActivity : Activity() {
         val overlayOk = Settings.canDrawOverlays(this)
         addRow("DISPLAY OVER OTHER APPS", if (overlayOk) "ALLOWED" else "NOT ALLOWED") { openOverlaySettings() }
 
+        val notifOn = Reader.notificationsOn(this)
+        addRow("NOTIFICATION ACCESS (READ MESSAGES)", if (notifOn) "ON" else "OFF") {
+            AlertDialog.Builder(this)
+                .setTitle("Notification access")
+                .setMessage("This lets Jarvis read your notifications when you ask, for example \"what was the message from Rahul?\". Notifications stay in memory only. They are sent to Groq only when you ask Jarvis about them.\n\nIf the switch is greyed out, go to the phone's Settings, Apps, Jarvis, tap the three dots at the top right and choose \"Allow restricted settings\", then try again.")
+                .setPositiveButton("Open settings") { _, _ ->
+                    try {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    } catch (e: Exception) {
+                    }
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
+
         val accOn = JarvisAccessibilityService.instance != null
-        addRow("ACCESSIBILITY (LOCK, SCREENSHOT)", if (accOn) "ON" else "OFF") { showAccessibilityHelp() }
+        addRow("ACCESSIBILITY (SCREEN CONTROL)", if (accOn) "ON" else "OFF") { showAccessibilityHelp() }
 
         val canWrite = PhoneControl.canWriteSettings(this)
         addRow("MODIFY SYSTEM SETTINGS", if (canWrite) "ALLOWED" else "NOT ALLOWED") {
@@ -319,8 +334,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun showAccessibilityHelp() {
-        val msg = "This lets Jarvis lock the phone, take screenshots, press Back, open recent apps, and press Send in WhatsApp or Instagram after you say yes to a message.\n\n" +
-            "Jarvis does not watch your screen. It only looks at WhatsApp or Instagram for a few seconds after you confirm a message, to find the message box and the Send button.\n\n" +
+        val msg = "This lets Jarvis use your phone when you ask: tap, type and scroll to finish a task, read what is on your screen, lock the phone, take screenshots, open the power menu, and press Send after you say yes to a message.\n\n" +
+            "Jarvis does not watch your screen on his own. Only when you give him a task or ask him to read the screen, the text on the screen is sent to Groq so the AI can decide what to do. Never use this on screens with private information you do not want shared. Jarvis never types passwords and asks you before tapping things that look like payments or deleting.\n\n" +
             "If you turned this on before, switch Jarvis off and on again once so the new ability starts.\n\n" +
             "1. Tap \"Open settings\", find Jarvis and switch it on.\n\n" +
             "If the switch is greyed out or says \"restricted setting\" (common for apps installed outside the Play Store): " +
