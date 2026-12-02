@@ -471,7 +471,14 @@ class WakeWordService : Service() {
         )
         val buf = ShortArray(2048)
         val shownName = if (key == "jarvis") "Jarvis" else "Service"
+        var lastDueCheck = 0L
         while (running) {
+            // Run scheduled tasks that were waiting for the phone to be unlocked.
+            val t = SystemClock.uptimeMillis()
+            if (t - lastDueCheck > 5000) {
+                lastDueCheck = t
+                handler.post { ScheduleRunner.runDue(this) }
+            }
             val reason = blockReason()
             if (reason != null) {
                 // Blocked: the microphone is closed and the CPU lock is released.
