@@ -85,6 +85,10 @@ class SettingsActivity : Activity() {
             buildRows()
         }
 
+        addRow("VOICE SELECTION", Voices.label(this)) {
+            startActivity(Intent(this, VoiceActivity::class.java))
+        }
+
         val greeting = prefs().getBoolean("greeting", true)
         addRow("GREETING (\"HI BOSS\")", if (greeting) "ON" else "OFF") {
             prefs().edit().putBoolean("greeting", !greeting).apply()
