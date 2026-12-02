@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_description">Lets Jarvis press Home and Back, lock the screen, take screenshots, and press Send in WhatsApp or Instagram after you confirm a message. It only looks at WhatsApp or Instagram for a few seconds after you say yes to a message.</string>
+    <string name="accessibility_description">Lets Jarvis do tasks on your screen when you ask: tap, type, scroll, read the screen, press Home and Back, lock the phone, take screenshots, open the power menu and press Send after you confirm a message. Jarvis does not watch your screen on his own.</string>
 </resources>
