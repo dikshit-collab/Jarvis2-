@@ -698,7 +698,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                             when (action) {
                                 "read" -> {
                                     setUi(2, "READING...", null, false)
-                                    extra = doRead(reply, keys)
+                                    extra = doRead(reply, keys, g)
                                 }
                                 "agent" -> {
                                     val run = AgentRun(reply.optString("goal").ifBlank { heard })
@@ -851,30 +851,52 @@ If the user asks for something you cannot do on the phone (like subscribing to a
     }
 
     // "What was the message from Rahul?": reads notifications or the screen and answers.
-    private fun doRead(reply: JSONObject, keys: List<String>): String {
+    private fun doRead(reply: JSONObject, keys: List<String>, g: Int): String {
         val source = reply.optString("source", "notifications").lowercase()
         val question = reply.optString("question").ifBlank { "What is on it?" }
         val content = StringBuilder()
-        if (source.contains("notif") || source == "both") {
-            if (!Reader.notificationsOn(ctx)) {
-                return "Turn on Notification access for Jarvis in Settings, then ask me again."
-            }
-            content.append("NOTIFICATIONS (app | title | text):\n").append(Reader.notifications()).append("\n")
+        val wantsNotifs = source.contains("notif") || source == "both"
+        val wantsScreen = source.contains("screen") || source == "both"
+
+        if (wantsNotifs && Reader.notificationsOn(ctx)) {
+            val n = Reader.notifications()
+            if (n.isNotBlank()) content.append("NOTIFICATIONS (app | title | text):\n").append(n).append("\n")
         }
-        if (source.contains("screen") || source == "both") {
-            val s = Reader.screen()
-            if (s.isEmpty()) return "Turn on Accessibility for Jarvis in Settings, then ask me again."
+        if (wantsScreen) {
+            val s = Reader.screen(ctx)
+            if (s.isEmpty()) return Access.explain(ctx)
             content.append("SCREEN:\n").append(s)
         }
-        if (content.isBlank()) return "I could not read anything."
+
         val system = "You answer questions about content from the user's phone. Use only the content given. " +
             "Answer in one to three short spoken sentences in plain English letters, no markdown. " +
-            "If the answer is not in the content, say you could not find it."
-        return try {
-            withFailover(keys) { chatWith(it, chatModel, system, "Question: $question\n\n$content", 300) }
-        } catch (e: Exception) {
-            "Sorry, I could not read that."
+            "If the answer is not clearly in the content, reply with exactly: NOT_FOUND"
+        var answer = "NOT_FOUND"
+        if (content.isNotBlank()) {
+            answer = try {
+                withFailover(keys) { chatWith(it, chatModel, system, "Question: $question\n\n$content", 300) }
+            } catch (e: Exception) {
+                "NOT_FOUND"
+            }
         }
+        if (!answer.trim().startsWith("NOT_FOUND")) return answer
+
+        // Not in the notifications (already read or cleared): look in the app itself.
+        if (wantsNotifs && !wantsScreen) {
+            if (!Access.connected() && !Access.enabledInSystem(ctx)) {
+                return if (Reader.notificationsOn(ctx)) {
+                    "I could not find it in your notifications. Turn on Accessibility and I can look inside the app."
+                } else {
+                    "Turn on Notification access in Settings, or Accessibility so I can look inside the app."
+                }
+            }
+            val goal = "READ-ONLY task. Question: " + question + " " +
+                "Messages are usually in WhatsApp, so open WhatsApp unless the question names another app. " +
+                "Find the right chat or message, read it, and finish with done and the answer in say. Do not reply."
+            val out = runAgent(AgentRun(goal, true), false, keys, g)
+            return out.say
+        }
+        return "I could not find that on the screen."
     }
 
     // Says a sentence out loud (used by scheduled reminders).
