@@ -345,10 +345,13 @@ object ScheduleRunner {
         }
         ScheduleNotice.show(ctx, "JARVIS SCHEDULE\n" + s.summary, 6000)
         var note: String? = null
+        var tap: Intent? = null
         try {
             when (s.kind) {
                 "message" -> {
-                    val r = Messaging.send(env, PendingMsg(s.app, s.name, s.target, s.text, System.currentTimeMillis()))
+                    val pm = PendingMsg(s.app, s.name, s.target, s.text, System.currentTimeMillis())
+                    tap = Messaging.chatIntent(pm)
+                    val r = Messaging.send(env, pm)
                     note = r.note ?: r.spoken
                 }
                 "call" -> note = Commands.run(env, "call", JSONObject().put("contact", s.target))
@@ -370,16 +373,18 @@ object ScheduleRunner {
         } catch (e: Exception) {
             note = "failed: " + (e.message ?: "error")
         }
-        notifyUser(ctx, s.id.toInt(), "Jarvis did: " + s.summary, note ?: "Done")
+        notifyUser(ctx, s.id.toInt(), "Jarvis did: " + s.summary, note ?: "Done", tap)
     }
 
-    private fun notifyUser(ctx: Context, id: Int, title: String, text: String) {
+    private fun notifyUser(ctx: Context, id: Int, title: String, text: String, tap: Intent? = null) {
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Schedules", NotificationManager.IMPORTANCE_HIGH))
+            // If Android blocked the app from opening on its own, tapping the notification opens it.
+            val target = tap?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ?: Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val open = PendingIntent.getActivity(
-                ctx, id, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                ctx, id, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             val n = Notification.Builder(ctx, CHANNEL)
                 .setContentTitle(title)
