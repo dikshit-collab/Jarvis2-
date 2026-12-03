@@ -6,7 +6,7 @@ import org.json.JSONObject
 
 // One task that Jarvis is doing on the screen, for example
 // "open YouTube, search Mr Beast and subscribe to his channel".
-class AgentRun(val goal: String) {
+class AgentRun(val goal: String, val readOnly: Boolean = false) {
     val history = ArrayList<String>()
     var steps = 0
     var errors = 0
@@ -28,7 +28,7 @@ object ScreenAgent {
     )
     private val priceLike = Regex("[$€£₹]\\s?\\d|per month|/\\s?month|/\\s?year|free trial", RegexOption.IGNORE_CASE)
 
-    private fun systemPrompt(goal: String): String = """
+    private fun systemPrompt(goal: String, readOnly: Boolean): String = """
 You control an Android phone to reach this goal: "$goal"
 
 Each turn you get the current screen as lines: id|kind|label|state. Kinds: B = button or tappable, I = text input, S = scrollable area, T = text.
@@ -51,7 +51,7 @@ Rules:
 - Check the screen after each action. Use "done" only when you can see the goal is achieved (for example the button now says "Subscribed").
 - Never type passwords, card numbers or one-time codes. If a login or payment is needed, use "fail".
 - Keep "say" short, spoken English in English letters.
-""".trimIndent()
+""".trimIndent() + (if (readOnly) "\n- READ-ONLY task: only look and read. Never type, never tap Send, Reply, Post, Call or Share. Finish with done and put what you read in say." else "")
 
     private fun parse(raw: String): JSONObject? {
         val a = raw.indexOf('{')
@@ -82,8 +82,8 @@ Rules:
         progress: (String) -> Unit,
         stopped: () -> Boolean
     ): AgentOutcome {
-        val svc = JarvisAccessibilityService.instance
-            ?: return AgentOutcome("fail", "Turn on Accessibility for Jarvis in Settings first.")
+        val svc = Access.await(ctx, 2500)
+            ?: return AgentOutcome("fail", Access.explain(ctx))
         if (!svc.canReadWindows()) {
             return AgentOutcome("fail", "Turn Jarvis off and on again in Accessibility settings, so it can use the screen.")
         }
@@ -112,7 +112,7 @@ Rules:
             user.append("Screen:\n").append(snap.asText())
 
             val raw = try {
-                llm(systemPrompt(run.goal), user.toString())
+                llm(systemPrompt(run.goal, run.readOnly), user.toString())
             } catch (e: Exception) {
                 return AgentOutcome("fail", "I could not work that out right now. " + (e.message ?: ""))
             }
@@ -127,6 +127,16 @@ Rules:
             when (act.optString("do").lowercase()) {
                 "done" -> return AgentOutcome("done", act.optString("say", "Done, boss."))
                 "fail" -> return AgentOutcome("fail", act.optString("say", "I could not do that."))
+            }
+
+            // Read-only tasks never type or send anything.
+            if (run.readOnly) {
+                val d = act.optString("do").lowercase()
+                val label = if (d == "click") (snap.byId(act.optInt("id"))?.label ?: "") else ""
+                if (d == "type" || d == "enter" || Regex("\\b(send|reply|post|call|share)\\b", RegexOption.IGNORE_CASE).containsMatchIn(label)) {
+                    run.history.add("$d -> not allowed, this task is read-only")
+                    continue
+                }
             }
 
             // Ask first before something that could cost money or delete things.
