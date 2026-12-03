@@ -105,8 +105,8 @@ object Reader {
 
     fun notifications(): String = JarvisNotificationService.summary(3500)
 
-    fun screen(): String {
-        val svc = JarvisAccessibilityService.instance ?: return ""
+    fun screen(ctx: Context): String {
+        val svc = Access.await(ctx, 2000) ?: return ""
         if (!svc.canReadWindows()) return ""
         return svc.screenText(4000)
     }
