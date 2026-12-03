@@ -151,7 +151,8 @@ object Messaging {
 
     // Step 2: the user said yes. Open the chat and (if allowed) press Send.
     fun send(a: CmdEnv, p: PendingMsg): SendResult {
-        val svc = JarvisAccessibilityService.instance
+        appCtx = a.ctx.applicationContext
+        val svc = Access.await(a.ctx, 1500)
         val canTap = svc != null && svc.canReadWindows()
 
         if (p.app == "instagram") {
@@ -197,9 +198,20 @@ object Messaging {
 
     private fun accessibilityHint(svc: JarvisAccessibilityService?): String {
         return if (svc == null) {
-            "Turn on Accessibility in Settings and Jarvis can press send for you"
+            "Jarvis could not press send: " + Access.explain(appCtx)
         } else {
             "Turn Jarvis off and on again in Accessibility settings, so it can press send"
+        }
+    }
+
+    private lateinit var appCtx: Context
+
+    // The chat of this message, so a notification can open it with one tap.
+    fun chatIntent(p: PendingMsg): Intent {
+        return if (p.app == "instagram") {
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://ig.me/m/" + p.target)).setPackage(INSTAGRAM)
+        } else {
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + p.target + "?text=" + Uri.encode(p.text)))
         }
     }
 }
