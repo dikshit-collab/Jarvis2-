@@ -169,7 +169,7 @@ object Messaging {
                 return SendResult("I could not open Instagram.", "Could not open Instagram")
             }
             return if (canTap) {
-                svc!!.autoSend(INSTAGRAM, p.text)
+                svc!!.autoSend(INSTAGRAM, p.text, i)
                 SendResult("Sending it to ${p.displayName}.", "Instagram message to ${p.displayName}")
             } else {
                 SendResult(
@@ -189,7 +189,7 @@ object Messaging {
             return SendResult("I could not open WhatsApp.", "Could not open WhatsApp")
         }
         return if (canTap) {
-            svc!!.autoSend(pkg, null)
+            svc!!.autoSend(pkg, null, i)
             SendResult("Sending it to ${p.displayName}.", "WhatsApp message to ${p.displayName}")
         } else {
             SendResult("I opened the chat with your message. Tap send.", accessibilityHint(svc))
