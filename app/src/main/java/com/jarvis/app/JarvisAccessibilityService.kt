@@ -3,7 +3,12 @@ package com.jarvis.app
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -22,18 +27,51 @@ class JarvisAccessibilityService : AccessibilityService() {
         var instance: JarvisAccessibilityService? = null
     }
 
+    // When you unlock the phone, scheduled tasks that were waiting for it are done.
+    // This service stays alive in the background, so it can listen for the unlock.
+    private var unlockReceiver: BroadcastReceiver? = null
+
+    private fun listenForUnlock() {
+        if (unlockReceiver != null) return
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                Handler(Looper.getMainLooper()).postDelayed({
+                    ScheduleRunner.runDue(applicationContext)
+                }, 1500)
+            }
+        }
+        try {
+            registerReceiver(r, IntentFilter(Intent.ACTION_USER_PRESENT))
+            unlockReceiver = r
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun stopListeningForUnlock() {
+        try {
+            unlockReceiver?.let { unregisterReceiver(it) }
+        } catch (e: Exception) {
+        }
+        unlockReceiver = null
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        listenForUnlock()
+        // Anything that came due while Jarvis was not connected.
+        Handler(Looper.getMainLooper()).postDelayed({ ScheduleRunner.runDue(applicationContext) }, 3000)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         instance = null
+        stopListeningForUnlock()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         instance = null
+        stopListeningForUnlock()
         super.onDestroy()
     }
 
@@ -54,15 +92,29 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     // Waits for the chat of "pkg" to appear. If typeText is given, puts it in the message box.
     // Then presses Send. Gives up after 12 seconds.
-    fun autoSend(pkg: String, typeText: String?) {
+    // retryIntent: if the app has not appeared after a few seconds (Android blocked the first
+    // start), Jarvis opens it once more from here.
+    fun autoSend(pkg: String, typeText: String?, retryIntent: Intent? = null) {
         Thread {
-            val end = SystemClock.uptimeMillis() + 12000
+            val begin = SystemClock.uptimeMillis()
+            val end = begin + 20000
             var typed = typeText == null
+            var retried = false
             while (SystemClock.uptimeMillis() < end) {
                 try {
                     Thread.sleep(500)
-                    val root = rootInActiveWindow ?: continue
-                    if (root.packageName?.toString() != pkg) continue
+                    val root = rootInActiveWindow
+                    if (root == null || root.packageName?.toString() != pkg) {
+                        if (!retried && retryIntent != null && SystemClock.uptimeMillis() - begin > 3500) {
+                            retried = true
+                            try {
+                                retryIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(retryIntent)
+                            } catch (e: Exception) {
+                            }
+                        }
+                        continue
+                    }
                     if (!typed) {
                         val field = findEditable(root, 0)
                         if (field != null) {
