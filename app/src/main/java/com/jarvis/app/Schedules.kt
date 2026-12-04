@@ -275,7 +275,16 @@ object Schedules {
 class ScheduleReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val id = intent.getLongExtra("id", 0L)
-        if (id != 0L) ScheduleRunner.onDue(ctx.applicationContext, id)
+        if (id == 0L) return
+        // Keep the app alive for a few seconds, so the task can start and finish.
+        val pending = goAsync()
+        ScheduleRunner.onDue(ctx.applicationContext, id)
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                pending.finish()
+            } catch (e: Exception) {
+            }
+        }, 9000)
     }
 }
 
@@ -343,7 +352,13 @@ object ScheduleRunner {
             } catch (e: Exception) {
             }
         }
-        ScheduleNotice.show(ctx, "JARVIS SCHEDULE\n" + s.summary, 6000)
+        // Show the card first. Android only lets an app open other apps from the background
+        // when it has a window on screen, so the task starts a moment later.
+        ScheduleNotice.show(ctx, "JARVIS SCHEDULE\n" + s.summary, 9000)
+        Handler(Looper.getMainLooper()).postDelayed({ doTask(ctx, s, env, launch) }, 1000)
+    }
+
+    private fun doTask(ctx: Context, s: Schedule, env: CmdEnv, launch: (Intent) -> Unit) {
         var note: String? = null
         var tap: Intent? = null
         try {
