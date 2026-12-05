@@ -168,6 +168,14 @@ class JarvisSession(private val ctx: Context) : VoiceInteractionSession(ctx), Ja
         super.onShow(args, showFlags)
         WakeWordService.overlayOpened()
         OverlayHub.hide = { hide() }
+        OverlayHub.passThrough = { on ->
+            try {
+                val w = window?.window
+                if (on) w?.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+                else w?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+            } catch (e: Exception) {
+            }
+        }
         handler.removeCallbacksAndMessages(null)
         try {
             val w = window?.window
@@ -201,6 +209,7 @@ class JarvisSession(private val ctx: Context) : VoiceInteractionSession(ctx), Ja
         handler.removeCallbacksAndMessages(null)
         engine?.overlayClosed()
         OverlayHub.hide = null
+        OverlayHub.passThrough = null
         WakeWordService.overlayClosed()
     }
 
