@@ -199,16 +199,27 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     // A short list of what is on the screen right now: id, kind, label, state.
-    fun snapshot(maxItems: Int = 70): Snapshot {
+    // Everything on the screen is collected first (top to bottom). Only if there is too much,
+    // plain text is dropped before buttons, so the buttons at the bottom are never cut off.
+    fun snapshot(maxItems: Int = 80): Snapshot {
         val root = rootInActiveWindow ?: return Snapshot("", emptyList())
-        val items = ArrayList<UiItem>()
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+        val raw = ArrayList<UiItem>()
         val seen = HashSet<String>()
         var visited = 0
 
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || depth > 30 || visited > 900 || items.size >= maxItems) return
+            if (n == null || depth > 40 || visited > 1800) return
             visited++
-            if (n.isVisibleToUser) {
+            val r = Rect()
+            n.getBoundsInScreen(r)
+            // Judged by position, not by isVisibleToUser: other windows (like Jarvis's own card)
+            // can make Android report the bottom of the screen as "not visible".
+            val onScreen = r.width() > 0 && r.height() > 0 && r.right > 0 && r.bottom > 0 &&
+                r.left < screenW && r.top < screenH
+            if (onScreen) {
                 val kind = when {
                     n.isEditable -> 'I'
                     n.isClickable || n.isCheckable -> 'B'
@@ -229,41 +240,72 @@ class JarvisAccessibilityService : AccessibilityService() {
                 }
                 if (add) {
                     seen.add(label)
-                    val r = Rect()
-                    n.getBoundsInScreen(r)
                     var state = ""
                     if (n.isCheckable) state = if (n.isChecked) "on" else "off"
                     if (n.isSelected) state = (state + " selected").trim()
                     if (n.isFocused) state = (state + " focused").trim()
-                    items.add(UiItem(items.size + 1, kind, label, state, n, r.centerX(), r.centerY()))
+                    val zone = when {
+                        r.centerY() > screenH * 0.85f -> "bottom"
+                        r.centerY() < screenH * 0.12f -> "top"
+                        else -> ""
+                    }
+                    if (zone.isNotEmpty()) state = (state + " " + zone).trim()
+                    raw.add(UiItem(0, kind, label, state, n, r.centerX().coerceIn(1, screenW - 1), r.centerY().coerceIn(1, screenH - 1)))
                 }
             }
             for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
         }
         walk(root, 0)
+
+        var kept: List<UiItem> = raw
+        if (raw.size > maxItems) {
+            // Too many: keep every button, input and scroll area, and fill the rest with text.
+            val keepIdx = HashSet<Int>()
+            for ((i, it) in raw.withIndex()) if (it.kind != 'T') keepIdx.add(i)
+            var room = maxItems - keepIdx.size
+            for ((i, it) in raw.withIndex()) {
+                if (room <= 0) break
+                if (it.kind == 'T') {
+                    keepIdx.add(i)
+                    room--
+                }
+            }
+            kept = raw.filterIndexed { i, _ -> i in keepIdx }.take(maxItems + 40)
+        }
+        val items = kept.mapIndexed { i, it -> UiItem(i + 1, it.kind, it.label, it.state, it.node, it.cx, it.cy) }
         return Snapshot(root.packageName?.toString() ?: "", items)
     }
 
-    // All the text on the screen, for "read my screen".
+    // All the text on the screen, for "read my screen". If it is too long, the start and the
+    // end are both kept, so the bottom of the screen is not lost.
     fun screenText(maxChars: Int): String {
         val root = rootInActiveWindow ?: return ""
-        val sb = StringBuilder()
+        val dm = resources.displayMetrics
+        val lines = ArrayList<String>()
         var last = ""
         var visited = 0
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || depth > 30 || visited > 1500 || sb.length > maxChars) return
+            if (n == null || depth > 40 || visited > 2500) return
             visited++
-            if (n.isVisibleToUser && !n.isPassword) {
+            val r = Rect()
+            n.getBoundsInScreen(r)
+            val onScreen = r.width() > 0 && r.height() > 0 && r.right > 0 && r.bottom > 0 &&
+                r.left < dm.widthPixels && r.top < dm.heightPixels
+            if (onScreen && !n.isPassword) {
                 val t = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").replace('\n', ' ').trim()
                 if (t.isNotEmpty() && t != last) {
-                    sb.append(t).append('\n')
+                    lines.add(t)
                     last = t
                 }
             }
             for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
         }
         walk(root, 0)
-        return sb.toString().take(maxChars)
+        val all = lines.joinToString("\n")
+        if (all.length <= maxChars) return all
+        val head = all.take(maxChars * 6 / 10)
+        val tail = all.takeLast(maxChars * 4 / 10)
+        return head + "\n...\n" + tail
     }
 
     fun tap(x: Int, y: Int): Boolean {
