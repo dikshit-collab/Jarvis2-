@@ -137,6 +137,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".RocketActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".VoiceActivity"
             android:exported="false" />
 
