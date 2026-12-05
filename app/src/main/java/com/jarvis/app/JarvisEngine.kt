@@ -143,6 +143,7 @@ phone - control the phone. Extra fields: "setting" and "value".
   setting "wifi", "bluetooth", "mobile_data", "airplane", "hotspot" or "location": opens that settings screen and the user taps the switch once. Say so in "say". No value needed.
 message - send a text message to a person on WhatsApp or Instagram. Extra fields: "app" ("whatsapp" or "instagram"; use "whatsapp" if the user did not say), "contact" (the name or nickname exactly as the user said it, in English letters) and "text" (the message, as the user said it, in English letters).
   Nothing is sent yet. Your "say" must read the message back and ask for confirmation, for example: "Messaging Rahul on WhatsApp: I will be late. Say yes to confirm." The app sends it only after the user says yes.
+rocket - model rocket design: flight height, speed and stability for a rocket with a ready-made commercial motor. Use it when the user asks about a model rocket design, apogee, stability or which motor to use. Extra fields, only the ones the user said (convert to millimetres and grams): "diameter_mm", "length_mm" (whole rocket), "nose_mm", "nose_shape" ("ogive", "conical", "elliptical" or "parabolic"), "fins" (3 or 4), "root_mm", "tip_mm", "span_mm", "sweep_mm", "mass_g" (rocket without the motor), "cg_mm" (balance point from the nose tip), "motor" (for example "C6", "B6", "D12", or "all" to find the best motors) and "rod_mm". What is not said keeps the previous design. In "say", give a short acknowledgement like "Running the numbers, boss."
 agent - do a task on the phone screen like a person: open apps, tap, search, type, scroll. Use it for multi-step requests such as "open YouTube, search Mr Beast and subscribe to his channel", "turn off Bluetooth in settings", "like the first video". Extra field: "goal" (the whole task in one sentence). In "say", give a short acknowledgement like "On it, boss."
 read - tell the user what they received or what is on the screen. Extra fields: "source" ("notifications" for messages and alerts the user received, or "screen" for what is on the screen right now) and "question" (what the user wants to know, for example "What was the last message from Rahul?"). In "say", give a short acknowledgement like "Let me check, boss."
 power - switch off or restart the phone. Extra field: "mode": "off" or "restart". Your "say" must ask for confirmation, for example "Shall I switch off the phone? Say yes to confirm."
@@ -710,6 +711,13 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                                     }
                                     extra = out.say
                                 }
+                                "rocket" -> {
+                                    extra = try {
+                                        RocketLab.answer(ctx, reply)
+                                    } catch (e: Exception) {
+                                        "Sorry, I could not run that rocket design."
+                                    }
+                                }
                                 "power" -> {
                                     pendingCmd = reply
                                     waitingSince = SystemClock.uptimeMillis()
@@ -933,7 +941,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
 
     private fun runAction(action: String, o: JSONObject) {
         if (action == "answer" || action == "message" || action == "schedule" ||
-            action == "read" || action == "agent" || action == "power"
+            action == "read" || action == "agent" || action == "power" || action == "rocket"
         ) return
         onUi {
             val env = CmdEnv(ctx, launch, askPermissions)
