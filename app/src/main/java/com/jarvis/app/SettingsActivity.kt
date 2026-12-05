@@ -178,6 +178,10 @@ class SettingsActivity : Activity() {
             openAssistantSettings()
         }
 
+        addRow("DESIGN LAB (ROCKETS)", "OPEN") {
+            startActivity(Intent(this, RocketActivity::class.java))
+        }
+
         val waitingCount = Schedules.all(this).count { it.status == "waiting" || it.status == "due" }
         addRow("SCHEDULES", if (waitingCount == 0) "NONE" else "$waitingCount UPCOMING") {
             startActivity(Intent(this, SchedulesActivity::class.java))
