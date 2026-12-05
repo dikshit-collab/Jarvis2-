@@ -31,7 +31,7 @@ object ScreenAgent {
     private fun systemPrompt(goal: String, readOnly: Boolean): String = """
 You control an Android phone to reach this goal: "$goal"
 
-Each turn you get the current screen as lines: id|kind|label|state. Kinds: B = button or tappable, I = text input, S = scrollable area, T = text.
+Each turn you get the current screen as lines: id|kind|label|state. Kinds: B = button or tappable, I = text input, S = scrollable area, T = text. State can include "top" or "bottom" (where on the screen it is, for example the bottom navigation bar).
 Reply with ONE JSON object and nothing else. Choices:
 {"do":"open_app","app":"YouTube"}
 {"do":"click","id":12}
