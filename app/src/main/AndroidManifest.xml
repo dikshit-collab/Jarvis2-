@@ -138,7 +138,10 @@
 
         <activity
             android:name=".RocketActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:hardwareAccelerated="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
 
         <activity
             android:name=".VoiceActivity"
@@ -205,3 +208,4 @@
         </service>
     </application>
 </manifest>
+ 
