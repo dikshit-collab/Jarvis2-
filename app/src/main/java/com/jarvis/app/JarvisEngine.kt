@@ -143,7 +143,7 @@ phone - control the phone. Extra fields: "setting" and "value".
   setting "wifi", "bluetooth", "mobile_data", "airplane", "hotspot" or "location": opens that settings screen and the user taps the switch once. Say so in "say". No value needed.
 message - send a text message to a person on WhatsApp or Instagram. Extra fields: "app" ("whatsapp" or "instagram"; use "whatsapp" if the user did not say), "contact" (the name or nickname exactly as the user said it, in English letters) and "text" (the message, as the user said it, in English letters).
   Nothing is sent yet. Your "say" must read the message back and ask for confirmation, for example: "Messaging Rahul on WhatsApp: I will be late. Say yes to confirm." The app sends it only after the user says yes.
-rocket - model rocket design: flight height, speed and stability for a rocket with a ready-made commercial motor. Use it when the user asks about a model rocket design, apogee, stability or which motor to use. Extra fields, only the ones the user said (convert to millimetres and grams): "diameter_mm", "length_mm" (whole rocket), "nose_mm", "nose_shape" ("ogive", "conical", "elliptical" or "parabolic"), "fins" (3 or 4), "root_mm", "tip_mm", "span_mm", "sweep_mm", "mass_g" (rocket without the motor), "cg_mm" (balance point from the nose tip), "motor" (for example "C6", "B6", "D12", or "all" to find the best motors) and "rod_mm". What is not said keeps the previous design. In "say", give a short acknowledgement like "Running the numbers, boss."
+rocket - the 3D Rocket Lab: design and show a model rocket (it opens a 3D screen the user can rotate), with flight height, speed and stability for a ready-made commercial motor. Use it for any request about the rocket design or the 3D view: changing parts ("longer nose", "add a fourth fin", "paint it blue"), asking for the apogee or stability, choosing a motor, or view commands. Extra fields, only the ones the user said (convert to millimetres and grams, and give the NEW full value, not the change): "diameter_mm", "length_mm" (whole rocket), "nose_mm", "nose_shape" ("ogive", "conical", "elliptical" or "parabolic"), "fins" (3 to 6), "root_mm", "tip_mm", "span_mm", "sweep_mm", "mass_g" (rocket without the motor), "cg_mm" (balance point from the nose tip), "motor" ("C6", "B6", "D12" and so on, or "all" to find the best motors), "rod_mm", "color" and "accent_color" (a color name or hex), "parachute" and "launch_lug" (true or false) and "view" ("launch", "explode", "assemble", "holo", "solid", "zoom_in", "zoom_out", "reset", "front", "side", "top" or "rotate"). What is not said keeps the previous design. In "say", give a short acknowledgement like "On it, boss."
 agent - do a task on the phone screen like a person: open apps, tap, search, type, scroll. Use it for multi-step requests such as "open YouTube, search Mr Beast and subscribe to his channel", "turn off Bluetooth in settings", "like the first video". Extra field: "goal" (the whole task in one sentence). In "say", give a short acknowledgement like "On it, boss."
 read - tell the user what they received or what is on the screen. Extra fields: "source" ("notifications" for messages and alerts the user received, or "screen" for what is on the screen right now) and "question" (what the user wants to know, for example "What was the last message from Rahul?"). In "say", give a short acknowledgement like "Let me check, boss."
 power - switch off or restart the phone. Extra field: "mode": "off" or "restart". Your "say" must ask for confirmation, for example "Shall I switch off the phone? Say yes to confirm."
@@ -712,10 +712,20 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                                     extra = out.say
                                 }
                                 "rocket" -> {
-                                    extra = try {
-                                        RocketLab.answer(ctx, reply)
+                                    try {
+                                        val ans = RocketLab.answer(ctx, reply)
+                                        extra = ans.spoken.ifBlank { null }
+                                        if (ans.open) {
+                                            // Show the 3D Rocket Lab with the change.
+                                            val i = Intent(ctx, RocketActivity::class.java)
+                                            i.putExtra("design", ans.design)
+                                            i.putExtra("note", ans.note)
+                                            i.putExtra("view", ans.view)
+                                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                            launch(i)
+                                        }
                                     } catch (e: Exception) {
-                                        "Sorry, I could not run that rocket design."
+                                        extra = "Sorry, I could not run that rocket design."
                                     }
                                 }
                                 "power" -> {
@@ -1257,7 +1267,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
         val nickLine = if (nicks.isEmpty()) "" else
             "\nThe user's contact nicknames: " + nicks + ". For call, set \"contact\" to the name or nickname " +
             "the user said, in English letters. Do not change it into a different name."
-        return basePrompt + PhoneControl.batteryLine(ctx) + memoryRules() + followUpRules() + Memory.promptBlock(ctx) + appLine + nickLine + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
+        return basePrompt + PhoneControl.batteryLine(ctx) + RocketLab.promptLine(ctx) + memoryRules() + followUpRules() + Memory.promptBlock(ctx) + appLine + nickLine + "\nCurrent date and time on the user's phone: " + now + " (24-hour clock)."
     }
 
     // Names of the apps on this phone (refreshed every 2 minutes).
