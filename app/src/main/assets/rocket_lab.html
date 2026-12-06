@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Rocket Lab</title>
+<style>
+:root{--cy:#00e5ff;--cy2:#4db6c4;--bg:#02070d;--am:#ffb74d;--rd:#ff5252;--gn:#3dffa0;--bl:#5aa9ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:#bfefff;font-family:ui-monospace,Menlo,Consolas,"Courier New",monospace;font-size:12px}
+#app{display:flex;flex-direction:column;height:100%;width:100%}
+#stage{position:relative;flex:1 1 auto;min-height:0;background:radial-gradient(ellipse at 50% 40%,#0a2233 0%,#04101c 55%,#010509 100%);overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#scan{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,229,255,.035) 0,rgba(0,229,255,.035) 1px,transparent 1px,transparent 3px)}
+.corner{position:absolute;width:18px;height:18px;border:2px solid var(--cy);opacity:.7;pointer-events:none}
+.c1{left:6px;top:6px;border-right:0;border-bottom:0}.c2{right:6px;top:6px;border-left:0;border-bottom:0}
+.c3{left:6px;bottom:6px;border-right:0;border-top:0}.c4{right:6px;bottom:6px;border-left:0;border-top:0}
+#title{position:absolute;top:10px;left:50%;transform:translateX(-50%);color:var(--cy);letter-spacing:.35em;font-size:13px;text-shadow:0 0 8px var(--cy);pointer-events:none;white-space:nowrap}
+#status{position:absolute;top:30px;left:50%;transform:translateX(-50%);color:var(--cy2);font-size:10px;letter-spacing:.2em;pointer-events:none}
+.panel{position:absolute;background:rgba(2,16,28,.62);border:1px solid rgba(0,229,255,.3);padding:6px 8px;border-radius:4px;backdrop-filter:blur(2px);pointer-events:none}
+#rd1{left:10px;top:44px;min-width:104px}
+#rd2{right:10px;top:44px;width:98px;text-align:center}
+.k{color:var(--cy2);font-size:9px;letter-spacing:.12em}
+.v{color:#fff;font-size:15px;text-shadow:0 0 6px rgba(0,229,255,.7);margin-bottom:3px}
+.v small{font-size:10px;color:var(--cy2)}
+#gauge{width:76px;height:76px}
+#gv{font-size:14px;color:#fff;margin-top:-52px;height:30px}
+#gl2{margin-top:22px;font-size:9px;letter-spacing:.1em}
+#tools{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.btn{pointer-events:auto;background:rgba(0,40,60,.7);color:var(--cy);border:1px solid rgba(0,229,255,.5);border-radius:4px;padding:8px 10px;font:inherit;font-size:11px;letter-spacing:.1em}
+.btn.on{background:rgba(0,229,255,.25);color:#fff}
+.btn.big{font-size:13px;padding:9px 16px;background:rgba(0,229,255,.2);box-shadow:0 0 10px rgba(0,229,255,.4)}
+#flight{position:absolute;left:50%;top:60px;transform:translateX(-50%);display:none;text-align:center;pointer-events:none;color:#fff;font-size:13px;text-shadow:0 0 8px var(--cy)}
+#toast{position:absolute;left:10px;right:10px;top:116px;margin:auto;max-width:360px;background:rgba(0,40,60,.85);border:1px solid var(--cy);padding:8px 10px;color:#fff;border-radius:4px;opacity:0;transition:opacity .35s;pointer-events:none;text-align:center}
+#sheet{flex:0 0 auto;height:42%;background:linear-gradient(#041321,#020a12);border-top:1px solid rgba(0,229,255,.45);display:flex;flex-direction:column;min-height:0}
+#sheet.collapsed{height:40px}
+#tabs{display:flex;flex:0 0 auto;align-items:stretch}
+#tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--cy2);font:inherit;font-size:11px;letter-spacing:.12em;padding:11px 2px}
+#tabs button.on{color:#fff;border-bottom-color:var(--cy);text-shadow:0 0 6px var(--cy)}
+#fold{flex:0 0 40px;flex-grow:0}
+#body{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;padding:8px 12px 18px;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+#sheet.collapsed #body{display:none}
+.tab{display:none}.tab.on{display:block}
+.row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;margin:7px 0}
+.row label{color:#bfefff;font-size:11px}.row .val{color:var(--cy);text-align:right}
+.row input[type=range]{grid-column:1/3;width:100%;margin:2px 0;accent-color:#00e5ff;height:26px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{background:rgba(0,40,60,.7);color:var(--cy);border:1px solid rgba(0,229,255,.35);border-radius:4px;padding:8px 10px;font:inherit;font-size:11px}
+.chip.on{background:rgba(0,229,255,.3);color:#fff;border-color:var(--cy)}
+.chip small{color:var(--cy2);font-size:9px;display:block}
+.sw{width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.25);padding:0}
+.sw.on{border-color:#fff;box-shadow:0 0 8px #fff}
+h4{margin:12px 0 4px;color:var(--cy2);font-size:10px;letter-spacing:.2em;font-weight:normal}
+table{width:100%;border-collapse:collapse}td{padding:4px 0;border-bottom:1px solid rgba(0,229,255,.12)}td:last-child{text-align:right;color:#fff}
+canvas.chart{width:100%;height:150px;display:block;margin:6px 0;background:rgba(0,20,34,.6);border:1px solid rgba(0,229,255,.2)}
+.warn{color:var(--am);margin:5px 0;line-height:1.35}.bad{color:var(--rd)}.good{color:var(--gn)}
+.log{margin:5px 0;line-height:1.35}.log b{color:var(--cy)}.log i{color:var(--cy2);font-style:normal}
+.hint{color:var(--cy2);line-height:1.5}
+@media (orientation:landscape){
+ #app{flex-direction:row}
+ #sheet{height:auto;width:44%;border-top:0;border-left:1px solid rgba(0,229,255,.45)}
+ #sheet.collapsed{height:auto;width:40px}
+ #sheet.collapsed #tabs button:not(#fold){display:none}
+ #sheet.collapsed #tabs{flex-direction:column}
+ #tabs{}
+ #rd1,#rd2{top:34px}#toast{top:80px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="stage">
+  <canvas id="gl"></canvas>
+  <div id="scan"></div>
+  <div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
+  <div id="title">ROCKET LAB</div>
+  <div id="status">J.A.R.V.I.S  ·  DESIGN MODE</div>
+  <div class="panel" id="rd1">
+   <div class="k">APOGEE</div><div class="v" id="r_apo">-</div>
+   <div class="k">TOP SPEED</div><div class="v" id="r_spd">-</div>
+   <div class="k">MAX G</div><div class="v" id="r_g">-</div>
+  </div>
+  <div class="panel" id="rd2">
+   <div class="k">STABILITY</div>
+   <svg id="gauge" viewBox="0 0 80 80"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(0,229,255,.18)" stroke-width="6"/><circle id="garc" cx="40" cy="40" r="33" fill="none" stroke="#00e5ff" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 208" transform="rotate(-90 40 40)"/><circle cx="40" cy="40" r="25" fill="none" stroke="rgba(0,229,255,.25)" stroke-width="1" stroke-dasharray="3 5"/></svg>
+   <div id="gv" class="v">-</div>
+   <div class="k" id="gl2">CALIBERS</div>
+  </div>
+  <div id="flight"><div id="f_t">T+ 0.0 s</div><div id="f_a">ALT 0 m</div><div id="f_s">SPEED 0 m/s</div></div>
+  <div id="toast"></div>
+  <div id="tools">
+   <button class="btn" id="b_reset">RESET VIEW</button>
+   <button class="btn" id="b_explode">EXPLODE</button>
+   <button class="btn" id="b_holo">HOLO</button>
+   <button class="btn big" id="b_launch">LAUNCH</button>
+  </div>
+ </div>
+ <div id="sheet">
+  <div id="tabs">
+   <button class="on" data-t="design">DESIGN</button>
+   <button data-t="motor">MOTOR</button>
+   <button data-t="data">DATA</button>
+   <button data-t="jarvis">JARVIS</button>
+   <button id="fold">▾</button>
+  </div>
+  <div id="body">
+   <div class="tab on" id="t_design">
+    <h4>NOSE SHAPE</h4><div class="chips" id="c_nose"></div>
+    <h4>NUMBER OF FINS</h4><div class="chips" id="c_fins"></div>
+    <h4>COLOR</h4><div class="chips" id="c_color"></div>
+    <h4>SIZES</h4><div id="sliders"></div>
+    <div class="row"><label><input type="checkbox" id="cg_auto" checked> BALANCE POINT: AUTO (guessed)</label><span class="val" id="cg_val"></span><input type="range" id="cg_sl" min="0" max="1000" step="1" disabled></div>
+    <div class="row"><label>PARACHUTE (looks only)</label><span class="val"><input type="checkbox" id="chk_chute" checked></span></div>
+    <div class="row"><label>LAUNCH LUG (looks only)</label><span class="val"><input type="checkbox" id="chk_lug" checked></span></div>
+   </div>
+   <div class="tab" id="t_motor">
+    <h4>MOTOR</h4><div class="chips" id="c_motor"></div>
+    <div id="motor_info" class="hint"></div>
+    <h4>HEIGHT WITH EACH MOTOR</h4>
+    <canvas class="chart" id="bars"></canvas>
+    <div class="hint">Red = would not fly straight. Use only certified motors, never modify them, and follow your country's model rocket safety code.</div>
+   </div>
+   <div class="tab" id="t_data">
+    <canvas class="chart" id="line"></canvas>
+    <table id="stats"></table>
+    <h4>NOTES</h4><div id="warns"></div>
+   </div>
+   <div class="tab" id="t_jarvis">
+    <h4>TALK TO JARVIS</h4>
+    <div class="hint">Say for example:<br>"Make the nose longer"<br>"Add a fourth fin"<br>"Paint it blue"<br>"Use a B6 motor"<br>"Show the exploded view"<br>"Launch it"<br>"Zoom in"</div>
+    <h4>CHANGES</h4><div id="log"></div>
+   </div>
+  </div>
+ </div>
+</div>
+<script src="three.min.js"></script>
+<script>
+(function () {
+'use strict';
+var U = 0.1;                       // millimetres -> scene units (1 unit = 1 cm)
+function $(id) { return document.getElementById(id); }
+
+// ---------- The design ----------
+var D = {
+  diameter_mm: 24.8, length_mm: 307, nose_mm: 90, nose_shape: 'ogive', fins: 3,
+  root_mm: 60, tip_mm: 25, span_mm: 40, sweep_mm: 30, mass_g: 34, cg_mm: null, cd: null,
+  rod_mm: 900, motor: 'C6', color: '#e8eef5', accent_color: '#ff5252', parachute: true, launch_lug: true
+};
+var RES = null, CMP = [], MOTORS = [];
+var holo = false;
+
+function callA(name, arg) {
+  try {
+    if (typeof Android === 'undefined') return null;
+    return arg === undefined ? Android[name]() : Android[name](arg);
+  } catch (e) { return null; }
+}
+function parse(s) { try { return JSON.parse(s); } catch (e) { return null; } }
+
+// ---------- Three.js ----------
+var stage = $('stage'), canvas = $('gl');
+var renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+} catch (e) {
+  $('status').textContent = '3D NOT AVAILABLE ON THIS PHONE';
+  return;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+var scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x02070d, 0.004);
+var camera = new THREE.PerspectiveCamera(40, 1, 0.1, 5000);
+
+scene.add(new THREE.HemisphereLight(0xaee8ff, 0x0a1a2a, 0.95));
+var sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(30, 60, 40); scene.add(sun);
+var rim = new THREE.PointLight(0x00e5ff, 1.0, 400); rim.position.set(-30, 25, -30); scene.add(rim);
+
+// ground grid, pad and spinning rings
+var grid = new THREE.GridHelper(300, 60, 0x00e5ff, 0x0b3447);
+grid.position.y = -1.6; grid.material.transparent = true; grid.material.opacity = 0.35; scene.add(grid);
+var padGroup = new THREE.Group(); scene.add(padGroup);
+var ringGroup = new THREE.Group(); ringGroup.position.y = -1.5; scene.add(ringGroup);
+(function () {
+  var radii = [12, 17, 23];
+  for (var i = 0; i < radii.length; i++) {
+    var g = new THREE.TorusGeometry(radii[i], 0.06, 6, 120);
+    var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.55 - i * 0.12 }));
+    m.rotation.x = Math.PI / 2; ringGroup.add(m);
+  }
+  var tick = new THREE.Mesh(new THREE.TorusGeometry(17, 0.5, 4, 36), new THREE.MeshBasicMaterial({ color: 0x00e5ff, wireframe: true, transparent: true, opacity: 0.25 }));
+  tick.rotation.x = Math.PI / 2; ringGroup.add(tick);
+})();
+
+var rocket = new THREE.Group(); scene.add(rocket);
+var P = {};            // nose, body, fins, motor groups
+var mats = [], wires = [];
+var flame, chute, markers, rod;
+
+function colorOf(c, fallback) {
+  try { return new THREE.Color(c); } catch (e) { return new THREE.Color(fallback || '#ffffff'); }
+}
+function mkMat(color, o) {
+  var p = Object.assign({}, o || {}); delete p.solidOpacity;
+  var m = new THREE.MeshStandardMaterial(Object.assign({ color: colorOf(color), metalness: 0.3, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: holo ? 0.28 : 1 }, p));
+  mats.push(m); return m;
+}
+function addEdges(mesh) {
+  var e = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 25), new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.5 }));
+  mesh.add(e);
+  var w = new THREE.LineSegments(new THREE.WireframeGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.18 }));
+  w.visible = holo; mesh.add(w); wires.push(w);
+}
+function disposeTree(o) {
+  while (o.children.length) {
+    var c = o.children.pop();
+    disposeTree(c);
+    if (c.geometry) c.geometry.dispose();
+    if (c.material) { if (c.material.map) c.material.map.dispose(); c.material.dispose(); }
+  }
+}
+function label(text, color) {
+  var c = document.createElement('canvas'); c.width = 128; c.height = 48;
+  var g = c.getContext('2d'); g.font = 'bold 30px monospace'; g.fillStyle = color; g.textAlign = 'center'; g.fillText(text, 64, 34);
+  var t = new THREE.CanvasTexture(c);
+  var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
+  s.scale.set(6, 2.25, 1); return s;
+}
+
+// nose radius at distance s from the tip
+function noseRadius(shape, R, N, s) {
+  var x = s / N;
+  if (shape === 'conical') return R * x;
+  if (shape === 'elliptical') return R * Math.sqrt(Math.max(0, 1 - Math.pow((N - s) / N, 2)));
+  if (shape === 'parabolic') return R * (2 * x - 0.5 * x * x) / 1.5;
+  var rho = (R * R + N * N) / (2 * R);                       // tangent ogive
+  return Math.max(0, Math.sqrt(Math.max(0, rho * rho - Math.pow(N - s, 2))) + R - rho);
+}
+
+function buildRocket() {
+  disposeTree(rocket); mats.length = 0; wires.length = 0;
+  rocket.position.set(0, 0, 0);
+  var R = D.diameter_mm * U / 2, L = D.length_mm * U, N = Math.min(D.nose_mm * U, L * 0.8);
+  var Lb = L - N;
+  P = { nose: new THREE.Group(), body: new THREE.Group(), fins: new THREE.Group(), motor: new THREE.Group() };
+  for (var k in P) rocket.add(P[k]);
+
+  // body tube
+  var bodyM = new THREE.Mesh(new THREE.CylinderGeometry(R, R, Lb, 48, 1, true), mkMat(D.color));
+  bodyM.position.y = Lb / 2; P.body.add(bodyM); addEdges(bodyM);
+  // accent band
+  var band = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.015, R * 1.015, Math.max(0.6, Lb * 0.06), 48, 1, true), mkMat(D.accent_color));
+  band.position.y = Lb * 0.78; P.body.add(band);
+  // launch lug
+  if (D.launch_lug) {
+    var lug = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.6, 12), mkMat('#222a33'));
+    lug.position.set(R + 0.22, Lb * 0.55, 0); P.body.add(lug);
+  }
+
+  // nose cone
+  var pts = [], steps = 32, Nn = Math.max(N, R * 1.05);
+  for (var i = 0; i <= steps; i++) {
+    var s = Nn * (1 - i / steps);                              // from the base (s = N) up to the tip (s = 0)
+    pts.push(new THREE.Vector2(Math.max(0.0001, noseRadius(D.nose_shape, R, Nn, s)), (N / Nn) * (Nn - s)));
+  }
+  var noseM = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), mkMat(D.accent_color));
+  noseM.position.y = Lb; P.nose.add(noseM); addEdges(noseM);
+
+  // fins
+  var cr = D.root_mm * U, ct = D.tip_mm * U, sp = D.span_mm * U, sw = D.sweep_mm * U;
+  var shape = new THREE.Shape();
+  shape.moveTo(R * 0.98, cr); shape.lineTo(R + sp, cr - sw); shape.lineTo(R + sp, cr - sw - ct); shape.lineTo(R * 0.98, 0); shape.closePath();
+  var th = Math.max(0.12, D.diameter_mm * U * 0.07);
+  var fg = new THREE.ExtrudeGeometry(shape, { depth: th, bevelEnabled: false });
+  fg.translate(0, 0, -th / 2);
+  var fm = mkMat(D.accent_color);
+  var nf = Math.max(3, Math.min(6, D.fins | 0));
+  for (var f = 0; f < nf; f++) {
+    var fin = new THREE.Mesh(fg, fm); fin.rotation.y = (Math.PI * 2 * f) / nf;
+    P.fins.add(fin);
+    var fe = new THREE.LineSegments(new THREE.EdgesGeometry(fg, 25), new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.6 }));
+    fin.add(fe);
+  }
+
+  // motor: tube inside the body, bell below
+  var mo = MOTORS.filter(function (m) { return m.name === D.motor; })[0];
+  var mr = ((mo ? mo.diameter : 18) * U) / 2, ml = (mo ? mo.length : 70) * U;
+  var tube = new THREE.Mesh(new THREE.CylinderGeometry(mr, mr, ml, 24), mkMat('#6b7785', { metalness: 0.7, roughness: 0.35 }));
+  tube.position.y = ml / 2; P.motor.add(tube);
+  var bell = new THREE.Mesh(new THREE.CylinderGeometry(mr * 0.62, mr * 0.9, 1.4, 24, 1, true), mkMat('#2b323a', { metalness: 0.8, roughness: 0.3 }));
+  bell.position.y = -0.7; P.motor.add(bell);
+
+  // flame (only during the burn)
+  flame = new THREE.Mesh(new THREE.ConeGeometry(mr * 0.9, Math.max(3, L * 0.2), 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+  flame.rotation.x = Math.PI; flame.position.y = -1.4 - Math.max(3, L * 0.2) / 2; flame.visible = false; P.motor.add(flame);
+
+  // parachute (shown after the top of the flight)
+  chute = new THREE.Group();
+  var dome = new THREE.Mesh(new THREE.SphereGeometry(Math.max(5, L * 0.28), 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mkMat(D.accent_color, { solidOpacity: 0.9 }));
+  chute.add(dome); addEdges(dome);
+  chute.position.y = L + Math.max(7, L * 0.45); chute.visible = false; rocket.add(chute);
+
+  // balance point and pressure point markers
+  markers = new THREE.Group(); rocket.add(markers);
+  updateMarkers();
+
+  // launch rod and pad
+  disposeTree(padGroup);
+  var rodLen = Math.min(D.rod_mm * U, L * 1.4);
+  rod = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, rodLen, 8), new THREE.MeshBasicMaterial({ color: 0x9fdcec, transparent: true, opacity: 0.7 }));
+  rod.position.set(R + 0.22, rodLen / 2 - 1.5, 0); padGroup.add(rod);
+  var plate = new THREE.Mesh(new THREE.CylinderGeometry(7, 7.5, 0.3, 40), new THREE.MeshStandardMaterial({ color: 0x1b2a36, metalness: 0.6, roughness: 0.4 }));
+  plate.position.y = -1.65; padGroup.add(plate);
+
+  frameCamera();
+  applyExplode();
+}
+
+function updateMarkers() {
+  if (!markers) return;
+  disposeTree(markers);
+  if (!RES || !RES.ok) return;
+  var R = D.diameter_mm * U / 2, L = D.length_mm * U;
+  function ring(xmm, color, text) {
+    var y = L - xmm * U;
+    var t = new THREE.Mesh(new THREE.TorusGeometry(R * 1.35 + 0.15, 0.09, 8, 48), new THREE.MeshBasicMaterial({ color: color, depthTest: false, transparent: true }));
+    t.rotation.x = Math.PI / 2; t.position.y = y; t.renderOrder = 10; markers.add(t);
+    var s = label(text, '#' + new THREE.Color(color).getHexString()); s.position.set(R + 5.2, y, 0); s.renderOrder = 11; markers.add(s);
+  }
+  ring(RES.cg_mm, 0xff5252, 'CG');
+  ring(RES.cp_mm, 0x4da3ff, 'CP');
+}
+
+// ---------- Camera: drag to rotate, pinch or wheel to zoom ----------
+var view = { az: 0.6, el: 0.3, dist: 60, vaz: 0, vel: 0, target: new THREE.Vector3(0, 15, 0), goalDist: 60 };
+function baseDist() { return Math.max(D.length_mm * U * 1.7, 30); }
+function frameCamera() { view.goalDist = baseDist(); if (!FL.on) { view.target.set(0, D.length_mm * U * 0.5, 0); } }
+function updateCamera() {
+  var d = view.dist, cx = Math.cos(view.el);
+  camera.position.set(view.target.x + d * cx * Math.sin(view.az), view.target.y + d * Math.sin(view.el), view.target.z + d * cx * Math.cos(view.az));
+  camera.lookAt(view.target);
+}
+function clampDist(d) { var L = D.length_mm * U; return Math.max(Math.max(6, L * 0.2), Math.min(d, Math.max(L * 7, 60))); }
+
+var pointers = {}, lastPinch = 0;
+canvas.addEventListener('pointerdown', function (e) {
+  try { canvas.setPointerCapture(e.pointerId); } catch (x) {}
+  pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+  view.vaz = 0; view.vel = 0; lastPinch = 0;
+});
+canvas.addEventListener('pointermove', function (e) {
+  var p = pointers[e.pointerId]; if (!p) return;
+  var ids = Object.keys(pointers);
+  if (ids.length === 1) {
+    var dx = e.clientX - p.x, dy = e.clientY - p.y;
+    view.az -= dx * 0.008; view.el = Math.max(-0.5, Math.min(1.45, view.el + dy * 0.006));
+    view.vaz = -dx * 0.008; view.vel = dy * 0.006;
+  } else if (ids.length === 2) {
+    pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    var a = pointers[ids[0]], b = pointers[ids[1]];
+    var dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (lastPinch > 0) { view.goalDist = clampDist(view.goalDist * (lastPinch / dist)); view.dist = view.goalDist; }
+    lastPinch = dist;
+  }
+  pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+});
+function endPtr(e) { delete pointers[e.pointerId]; lastPinch = 0; }
+canvas.addEventListener('pointerup', endPtr);
+canvas.addEventListener('pointercancel', endPtr);
+canvas.addEventListener('wheel', function (e) { e.preventDefault(); view.goalDist = clampDist(view.goalDist * (1 + e.deltaY * 0.0012)); }, { passive: false });
+canvas.addEventListener('dblclick', function () { resetView(); });
+function resetView() { view.az = 0.6; view.el = 0.3; view.vaz = 0; view.vel = 0; view.goalDist = baseDist(); }
+
+// ---------- Exploded view, hologram look ----------
+var ex = { cur: 0, goal: 0 };
+function applyExplode() {
+  if (!P.nose) return;
+  var L = D.length_mm * U, e = ex.cur;
+  P.nose.position.y = e * L * 0.3;
+  P.motor.position.y = -e * L * 0.3;
+  P.fins.scale.set(1 + 0.7 * e, 1, 1 + 0.7 * e);
+  P.fins.position.y = -e * L * 0.08;
+}
+function setHolo(on) {
+  holo = on;
+  mats.forEach(function (m) { m.opacity = on ? 0.28 : 1; });
+  wires.forEach(function (w) { w.visible = on; });
+  $('b_holo').classList.toggle('on', on);
+}
+
+// ---------- Flight playback ----------
+var FL = { on: false, t0: 0, speed: 1, phase: '', trail: [], last: 0, apoLift: 0, chuteT: 0 };
+var trailGeo = new THREE.BufferGeometry();
+var TRAIL_MAX = 400, trailArr = new Float32Array(TRAIL_MAX * 3);
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailArr, 3)); trailGeo.setDrawRange(0, 0);
+var trailPts = new THREE.Points(trailGeo, new THREE.PointsMaterial({ color: 0xcfefff, size: 0.9, transparent: true, opacity: 0.5, depthWrite: false }));
+trailPts.frustumCulled = false; scene.add(trailPts);
+
+function liftMax() { return D.length_mm * U * 8; }
+function startFlight() {
+  if (!RES || !RES.ok || !RES.lifts) { toast('NO FLIGHT: THE MOTOR IS TOO WEAK'); return; }
+  if (!RES.valid) { toast('NO FLIGHT: THIS DESIGN WOULD TUMBLE'); return; }
+  FL.on = true; FL.t0 = performance.now(); FL.phase = 'up'; FL.trail = []; FL.last = 0; chute.visible = false;
+  ex.goal = 0; ex.cur = 0; applyExplode(); resetTrail();
+  $('flight').style.display = 'block'; $('b_launch').textContent = 'ABORT';
+  $('status').textContent = 'J.A.R.V.I.S  ·  FLIGHT';
+}
+function endFlight() {
+  FL.on = false; flame.visible = false; chute.visible = false; rocket.position.y = 0;
+  $('flight').style.display = 'none'; $('b_launch').textContent = 'LAUNCH';
+  $('status').textContent = 'J.A.R.V.I.S  ·  DESIGN MODE';
+  frameCamera(); resetTrail();
+}
+function resetTrail() { FL.trail = []; trailGeo.setDrawRange(0, 0); }
+function sample(arr, ts, t) {
+  var i = 0, n = ts.length; while (i < n - 2 && ts[i + 1] < t) i++;
+  var a = ts[i], b = ts[i + 1], f = b > a ? Math.max(0, Math.min(1, (t - a) / (b - a))) : 0;
+  return arr[i] + (arr[i + 1] - arr[i]) * f;
+}
+function stepFlight(now) {
+  var S = RES.series, T = S.t, tEnd = RES.t_apogee_s || T[T.length - 1];
+  var ts = (now - FL.t0) / 1000 * FL.speed, lift;
+  if (ts <= tEnd) {
+    var h = sample(S.h, T, ts), v = sample(S.v, T, ts);
+    lift = RES.apogee_m > 0 ? h / RES.apogee_m * liftMax() : 0;
+    flame.visible = ts < RES.burn_s;
+    if (flame.visible) { flame.scale.set(0.8 + Math.random() * 0.4, 0.8 + Math.random() * 0.5, 0.8 + Math.random() * 0.4); }
+    $('f_t').textContent = 'T+ ' + ts.toFixed(1) + ' s';
+    $('f_a').textContent = 'ALT ' + Math.round(h) + ' m';
+    $('f_s').textContent = 'SPEED ' + Math.round(Math.max(0, v)) + ' m/s';
+    FL.apoLift = lift; FL.chuteT = 0;
+  } else {
+    flame.visible = false;
+    var extra = ts - tEnd;
+    if (D.parachute) { chute.visible = true; }
+    var k = Math.min(1, extra / 5);
+    lift = FL.apoLift * (1 - k);
+    $('f_t').textContent = 'T+ ' + ts.toFixed(1) + ' s';
+    $('f_a').textContent = 'ALT ' + Math.round(RES.apogee_m * (1 - k)) + ' m';
+    $('f_s').textContent = D.parachute ? 'DESCENT UNDER PARACHUTE' : 'DESCENT';
+    if (k >= 1) { endFlight(); return; }
+  }
+  rocket.position.y = lift;
+  if (ts - FL.last > 0.04 && ts <= tEnd) {
+    FL.last = ts; FL.trail.push(lift - 1.5);
+    if (FL.trail.length > TRAIL_MAX) FL.trail.shift();
+    var n = FL.trail.length;
+    for (var i = 0; i < n; i++) { trailArr[i * 3] = (Math.random() - 0.5) * 0.4; trailArr[i * 3 + 1] = FL.trail[i]; trailArr[i * 3 + 2] = (Math.random() - 0.5) * 0.4; }
+    trailGeo.attributes.position.needsUpdate = true; trailGeo.setDrawRange(0, n);
+  }
+  view.target.y += (rocket.position.y + D.length_mm * U * 0.5 - view.target.y) * 0.12;
+  view.goalDist = clampDist(baseDist() + lift * 0.6);
+}
+
+// ---------- Main loop ----------
+function resize() {
+  var w = stage.clientWidth || 300, h = stage.clientHeight || 300;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', function () { setTimeout(resize, 50); });
+if (window.ResizeObserver) { new ResizeObserver(resize).observe(stage); }
+var lastT = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  var dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  if (Object.keys(pointers).length === 0) { view.az += view.vaz; view.el = Math.max(-0.5, Math.min(1.45, view.el + view.vel)); view.vaz *= 0.94; view.vel *= 0.9; if (!FL.on && Math.abs(view.vaz) < 0.0004) view.az += 0.0012; }
+  view.dist += (view.goalDist - view.dist) * 0.15;
+  ringGroup.rotation.y += dt * 0.25; ringGroup.children[1].rotation.z += dt * 0.15;
+  if (Math.abs(ex.goal - ex.cur) > 0.001) { ex.cur += (ex.goal - ex.cur) * 0.12; applyExplode(); }
+  if (FL.on && RES) stepFlight(now);
+  updateCamera();
+  renderer.render(scene, camera);
+}
+
+// ---------- HUD and panels ----------
+var toastTimer = 0;
+function toast(t) { var e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(function () { e.style.opacity = 0; }, 3200); }
+function logLine(t, who) {
+  var d = document.createElement('div'); d.className = 'log';
+  var tm = new Date(); var hh = ('0' + tm.getHours()).slice(-2) + ':' + ('0' + tm.getMinutes()).slice(-2);
+  d.innerHTML = '<i>' + hh + '</i> <b>' + (who || 'JARVIS') + '</b> ' + String(t).replace(/</g, '&lt;');
+  var box = $('log'); box.insertBefore(d, box.firstChild);
+}
+function fmt(v, d) { return (v === null || v === undefined || isNaN(v)) ? '-' : Number(v).toFixed(d || 0); }
+
+function renderResult() {
+  var r = RES;
+  if (!r || !r.ok) { $('r_apo').textContent = '-'; $('warns').innerHTML = '<div class="warn">' + (r && r.error ? r.error : 'No result') + '</div>'; return; }
+  $('r_apo').innerHTML = r.valid && r.lifts ? fmt(r.apogee_m) + ' <small>m</small>' : '<small>-</small>';
+  $('r_spd').innerHTML = r.valid && r.lifts ? fmt(r.vmax_mps) + ' <small>m/s</small>' : '<small>-</small>';
+  $('r_g').innerHTML = r.valid && r.lifts ? fmt(r.max_g, 1) + ' <small>G</small>' : '<small>-</small>';
+  var m = r.margin, col = m < 0 ? '#ff5252' : m < 1 ? '#ffb74d' : m <= 3 ? '#3dffa0' : '#5aa9ff';
+  var frac = Math.max(0, Math.min(1, m / 4));
+  var arc = $('garc'); arc.setAttribute('stroke', col); arc.setAttribute('stroke-dasharray', (208 * frac).toFixed(1) + ' 208');
+  $('gv').textContent = fmt(m, 1); $('gv').style.color = col;
+  $('gl2').textContent = r.verdict.toUpperCase();
+  $('gl2').style.color = col;
+  var rows = [
+    ['Motor', r.motor], ['Apogee', r.valid && r.lifts ? fmt(r.apogee_m) + ' m (' + fmt(r.apogee_m * 3.28084) + ' ft)' : 'no flight height'],
+    ['Time to the top', r.valid && r.lifts ? fmt(r.t_apogee_s, 1) + ' s' : '-'], ['Top speed', r.valid && r.lifts ? fmt(r.vmax_mps) + ' m/s (Mach ' + fmt(r.mach, 2) + ')' : '-'],
+    ['Max G', fmt(r.max_g, 1)], ['Off the rod', fmt(r.rail_mps) + ' m/s'], ['Thrust / weight', fmt(r.twr, 1)],
+    ['Best delay', r.delay_best + ' s (coast ' + fmt(r.coast_s, 1) + ' s)'], ['Liftoff weight', fmt(r.mass_g) + ' g'], ['Drag (Cd)', fmt(r.cd, 2) + (D.cd ? '' : ' (estimated)')],
+    ['Pressure point', fmt(r.cp_mm) + ' mm from nose'], ['Balance point', fmt(r.cg_mm) + ' mm' + (r.cg_guessed ? ' (guessed)' : '')],
+    ['Stability at launch', fmt(r.margin, 2) + ' calibers'], ['Stability at burnout', fmt(r.margin_burnout, 2) + ' calibers']
+  ];
+  $('stats').innerHTML = rows.map(function (x) { return '<tr><td>' + x[0] + '</td><td>' + x[1] + '</td></tr>'; }).join('');
+  $('warns').innerHTML = (r.warnings && r.warnings.length ? r.warnings.map(function (w) { return '<div class="warn' + (w.indexOf('UNSTABLE') === 0 ? ' bad' : '') + '">• ' + w + '</div>'; }).join('') : '<div class="good">All checks passed.</div>');
+  var mo = MOTORS.filter(function (x) { return x.name === D.motor; })[0];
+  if (mo) $('motor_info').innerHTML = mo.maker + ' ' + mo.name + ' · ' + mo.diameter + ' mm · ' + mo.impulse + ' N·s · burns ' + mo.burn + ' s · delays ' + mo.delays.join(', ') + ' s';
+  drawLine(); updateMarkers();
+}
+
+function sizeCanvas(c) { var r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1; c.width = Math.max(10, r.width * d); c.height = Math.max(10, r.height * d); var g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); return { g: g, w: r.width, h: r.height }; }
+function drawLine() {
+  var c = $('line'); if (!c.offsetParent) return;
+  var o = sizeCanvas(c), g = o.g, w = o.w, h = o.h; g.clearRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(0,229,255,.18)'; g.lineWidth = 1;
+  for (var i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, h * i / 4); g.lineTo(w, h * i / 4); g.stroke(); }
+  if (!RES || !RES.ok || !RES.valid || !RES.series) { g.fillStyle = '#4db6c4'; g.font = '11px monospace'; g.fillText('No flight to draw', 10, 22); return; }
+  var T = RES.series.t, H = RES.series.h, V = RES.series.v, tm = Math.max(0.1, T[T.length - 1]);
+  var hm = Math.max.apply(null, H.concat([1])), vm = Math.max.apply(null, V.concat([1]));
+  function line(arr, top, col) { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); for (var i = 0; i < T.length; i++) { var x = 6 + (w - 12) * T[i] / tm, y = h - 18 - (h - 34) * Math.max(0, arr[i]) / top; if (i === 0) g.moveTo(x, y); else g.lineTo(x, y); } g.stroke(); }
+  line(H, hm, '#00e5ff'); line(V, vm, '#ffb74d');
+  g.font = '10px monospace'; g.fillStyle = '#00e5ff'; g.fillText('height ' + Math.round(hm) + ' m', 8, 12); g.fillStyle = '#ffb74d'; g.fillText('speed ' + Math.round(vm) + ' m/s', w / 2, 12);
+  g.fillStyle = '#4db6c4'; g.fillText('0 s', 6, h - 4); g.fillText(tm.toFixed(1) + ' s', w - 40, h - 4);
+}
+function drawBars() {
+  var c = $('bars'); if (!c.offsetParent) return;
+  var o = sizeCanvas(c), g = o.g, w = o.w, h = o.h; g.clearRect(0, 0, w, h);
+  var list = CMP.filter(function (x) { return x.lifts; });
+  if (!list.length) { g.fillStyle = '#4db6c4'; g.font = '11px monospace'; g.fillText('No motor lifts this rocket', 10, 22); return; }
+  var mx = Math.max.apply(null, list.map(function (x) { return x.apogee_m; }).concat([1]));
+  var bw = (w - 16) / CMP.length;
+  CMP.forEach(function (x, i) {
+    var bh = x.lifts ? (h - 34) * x.apogee_m / mx : 2, bx = 8 + i * bw;
+    g.fillStyle = !x.lifts ? 'rgba(255,255,255,.15)' : (x.stable ? (x.name === D.motor ? '#00e5ff' : 'rgba(0,229,255,.45)') : 'rgba(255,82,82,.7)');
+    g.fillRect(bx + 3, h - 18 - bh, bw - 6, bh);
+    g.fillStyle = x.name === D.motor ? '#fff' : '#4db6c4'; g.font = '9px monospace'; g.textAlign = 'center';
+    g.fillText(x.name, bx + bw / 2, h - 5); if (x.lifts) g.fillText(Math.round(x.apogee_m), bx + bw / 2, h - 22 - bh);
+  });
+  g.textAlign = 'left';
+}
+
+// ---------- Simulation through the app ----------
+var pending = false;
+function resim() {
+  var s = callA('simulate', JSON.stringify(D));
+  RES = s ? parse(s) : { ok: false, error: 'The app could not calculate this design.' };
+  renderResult();
+  var c = callA('compare', JSON.stringify(D)); CMP = c ? (parse(c) || []) : [];
+  drawBars();
+}
+function redesign() {
+  if (pending) return; pending = true;
+  requestAnimationFrame(function () { pending = false; buildRocket(); resim(); save(); });
+}
+var saveT = 0;
+function save() { clearTimeout(saveT); saveT = setTimeout(function () { callA('saveDesign', JSON.stringify(D)); }, 400); }
+
+// ---------- Building the controls ----------
+var SL = [
+  ['diameter_mm', 'BODY DIAMETER', 'mm', 10, 120, 0.5], ['length_mm', 'TOTAL LENGTH', 'mm', 100, 1500, 1],
+  ['nose_mm', 'NOSE LENGTH', 'mm', 15, 400, 1], ['root_mm', 'FIN ROOT CHORD', 'mm', 5, 250, 1],
+  ['tip_mm', 'FIN TIP CHORD', 'mm', 0, 200, 1], ['span_mm', 'FIN HEIGHT', 'mm', 3, 200, 1],
+  ['sweep_mm', 'FIN SWEEP', 'mm', 0, 200, 1], ['mass_g', 'WEIGHT (NO MOTOR)', 'g', 5, 1500, 1], ['rod_mm', 'LAUNCH ROD', 'mm', 300, 2000, 10]
+];
+function buildControls() {
+  $('sliders').innerHTML = SL.map(function (s) {
+    return '<div class="row"><label>' + s[1] + '</label><span class="val" id="v_' + s[0] + '"></span><input type="range" id="s_' + s[0] + '" min="' + s[3] + '" max="' + s[4] + '" step="' + s[5] + '"></div>';
+  }).join('');
+  SL.forEach(function (s) {
+    var el = $('s_' + s[0]);
+    el.addEventListener('input', function () { D[s[0]] = parseFloat(el.value); syncLabels(); redesign(); });
+  });
+  var shapes = ['ogive', 'conical', 'elliptical', 'parabolic'];
+  $('c_nose').innerHTML = shapes.map(function (s) { return '<button class="chip" data-s="' + s + '">' + s.toUpperCase() + '</button>'; }).join('');
+  $('c_nose').addEventListener('click', function (e) { var s = e.target.getAttribute('data-s'); if (s) { D.nose_shape = s; syncLabels(); redesign(); } });
+  $('c_fins').innerHTML = [3, 4, 5, 6].map(function (n) { return '<button class="chip" data-n="' + n + '">' + n + '</button>'; }).join('');
+  $('c_fins').addEventListener('click', function (e) { var n = e.target.getAttribute('data-n'); if (n) { D.fins = parseInt(n, 10); syncLabels(); redesign(); } });
+  var cols = ['#e8eef5', '#ff5252', '#ff9800', '#ffd600', '#3dffa0', '#00e5ff', '#4da3ff', '#b388ff', '#222a33'];
+  $('c_color').innerHTML = cols.map(function (c) { return '<button class="chip sw" data-c="' + c + '" style="background:' + c + '"></button>'; }).join('');
+  $('c_color').addEventListener('click', function (e) { var c = e.target.getAttribute('data-c'); if (c) { D.color = c; syncLabels(); redesign(); } });
+  $('cg_auto').addEventListener('change', function () { D.cg_mm = $('cg_auto').checked ? null : (D.cg_mm || D.length_mm * 0.5); syncLabels(); redesign(); });
+  $('cg_sl').addEventListener('input', function () { D.cg_mm = parseFloat($('cg_sl').value); syncLabels(); redesign(); });
+  $('chk_chute').addEventListener('change', function () { D.parachute = $('chk_chute').checked; save(); });
+  $('chk_lug').addEventListener('change', function () { D.launch_lug = $('chk_lug').checked; redesign(); });
+}
+function syncLabels() {
+  SL.forEach(function (s) { var el = $('s_' + s[0]); el.value = D[s[0]]; $('v_' + s[0]).textContent = D[s[0]] + ' ' + s[2]; });
+  var chips = $('c_nose').children; for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('on', chips[i].getAttribute('data-s') === D.nose_shape);
+  chips = $('c_fins').children; for (i = 0; i < chips.length; i++) chips[i].classList.toggle('on', parseInt(chips[i].getAttribute('data-n'), 10) === D.fins);
+  chips = $('c_color').children; for (i = 0; i < chips.length; i++) chips[i].classList.toggle('on', chips[i].getAttribute('data-c') === D.color);
+  chips = $('c_motor').children; for (i = 0; i < chips.length; i++) chips[i].classList.toggle('on', chips[i].getAttribute('data-m') === D.motor);
+  var auto = D.cg_mm === null || D.cg_mm === undefined;
+  $('cg_auto').checked = auto; $('cg_sl').disabled = auto; $('cg_sl').max = D.length_mm; $('cg_sl').value = auto ? D.length_mm * 0.5 : D.cg_mm;
+  $('cg_val').textContent = (auto ? Math.round(D.length_mm * 0.5) : Math.round(D.cg_mm)) + ' mm';
+  $('chk_chute').checked = !!D.parachute; $('chk_lug').checked = !!D.launch_lug;
+}
+function buildMotorChips() {
+  $('c_motor').innerHTML = MOTORS.map(function (m) { return '<button class="chip" data-m="' + m.name + '">' + m.name + '<small>' + m.diameter + ' mm</small></button>'; }).join('');
+  $('c_motor').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('.chip') : e.target; var m = b && b.getAttribute('data-m'); if (m) { D.motor = m; syncLabels(); redesign(); } });
+}
+
+// ---------- Tabs, buttons ----------
+var tabs = $('tabs').children;
+function showTab(name) {
+  for (var i = 0; i < tabs.length; i++) { if (tabs[i].id !== 'fold') tabs[i].classList.toggle('on', tabs[i].getAttribute('data-t') === name); }
+  ['design', 'motor', 'data', 'jarvis'].forEach(function (t) { $('t_' + t).classList.toggle('on', t === name); });
+  $('sheet').classList.remove('collapsed'); $('fold').textContent = '▾';
+  setTimeout(function () { resize(); drawLine(); drawBars(); }, 60);
+}
+for (var ti = 0; ti < tabs.length; ti++) { (function (b) { if (b.id !== 'fold') b.addEventListener('click', function () { showTab(b.getAttribute('data-t')); }); })(tabs[ti]); }
+$('fold').addEventListener('click', function () { var c = $('sheet').classList.toggle('collapsed'); $('fold').textContent = c ? '▴' : '▾'; setTimeout(resize, 60); });
+$('b_reset').addEventListener('click', resetView);
+$('b_explode').addEventListener('click', function () { ex.goal = ex.goal > 0.5 ? 0 : 1; $('b_explode').classList.toggle('on', ex.goal > 0.5); });
+$('b_holo').addEventListener('click', function () { setHolo(!holo); });
+$('b_launch').addEventListener('click', function () { if (FL.on) endFlight(); else startFlight(); });
+
+// ---------- What Jarvis can call ----------
+var KEYS = ['diameter_mm', 'length_mm', 'nose_mm', 'nose_shape', 'fins', 'root_mm', 'tip_mm', 'span_mm', 'sweep_mm', 'mass_g', 'cg_mm', 'cd', 'rod_mm', 'motor', 'color', 'accent_color', 'parachute', 'launch_lug'];
+function doView(v) {
+  v = String(v || '').toLowerCase();
+  if (v === 'launch') startFlight();
+  else if (v === 'explode') { ex.goal = 1; $('b_explode').classList.add('on'); }
+  else if (v === 'assemble' || v === 'implode') { ex.goal = 0; $('b_explode').classList.remove('on'); }
+  else if (v === 'holo' || v === 'hologram' || v === 'wireframe') setHolo(true);
+  else if (v === 'solid') setHolo(false);
+  else if (v === 'reset') resetView();
+  else if (v === 'zoom_in') view.goalDist = clampDist(view.goalDist * 0.6);
+  else if (v === 'zoom_out') view.goalDist = clampDist(view.goalDist * 1.6);
+  else if (v === 'front') { view.az = 0; view.el = 0.05; }
+  else if (v === 'side') { view.az = Math.PI / 2; view.el = 0.05; }
+  else if (v === 'top') { view.el = 1.4; }
+  else if (v === 'rotate') { view.vaz = 0.03; }
+  else if (v === 'abort' && FL.on) endFlight();
+}
+window.jarvis = {
+  ready: true,
+  apply: function (json, note, view) {
+    var o = typeof json === 'string' ? parse(json) : json;
+    if (o) { KEYS.forEach(function (k) { if (o[k] !== undefined) D[k] = o[k]; }); if (o.cg_mm === null) D.cg_mm = null; if (o.cd === null) D.cd = null; }
+    if (FL.on) endFlight();
+    syncLabels(); buildRocket(); resim(); save();
+    if (note) { logLine(note); toast('JARVIS: ' + note); }
+    var v = view || (o && o.view); if (v) setTimeout(function () { doView(v); }, 350);
+  },
+  view: doView
+};
+
+// ---------- Start ----------
+buildControls();
+var m0 = callA('motors'); MOTORS = (m0 && parse(m0)) || [{ name: 'C6', maker: 'Estes', diameter: 18, length: 70, impulse: 10, burn: 1.6, delays: [3, 5, 7] }];
+buildMotorChips();
+var saved = callA('loadDesign'); var sd = saved ? parse(saved) : null;
+if (sd) KEYS.forEach(function (k) { if (sd[k] !== undefined) D[k] = sd[k]; });
+syncLabels(); resize(); buildRocket(); resim(); resetView();
+view.dist = view.goalDist * 1.5;
+requestAnimationFrame(loop);
+setTimeout(resize, 200);
+})();
+</script>
+</body>
+</html>
