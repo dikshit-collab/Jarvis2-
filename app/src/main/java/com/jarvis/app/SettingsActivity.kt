@@ -178,6 +178,21 @@ class SettingsActivity : Activity() {
             openAssistantSettings()
         }
 
+        addRow("ACADEMY (LEARN ROCKETS)", "OPEN") {
+            startActivity(Intent(this, AcademyActivity::class.java))
+        }
+
+        val tutor = prefs().getBoolean("tutor", true)
+        addRow("TUTOR MODE", if (tutor) "ON" else "OFF") {
+            prefs().edit().putBoolean("tutor", !tutor).apply()
+            Toast.makeText(
+                this,
+                if (!tutor) "Jarvis teaches like a tutor once the student's name is saved in the Academy" else "Tutor mode off",
+                Toast.LENGTH_LONG
+            ).show()
+            buildRows()
+        }
+
         addRow("DESIGN LAB (ROCKETS)", "OPEN") {
             startActivity(Intent(this, RocketActivity::class.java))
         }
