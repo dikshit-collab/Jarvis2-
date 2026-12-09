@@ -137,6 +137,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".AcademyActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
+
+        <activity
             android:name=".RocketActivity"
             android:exported="false"
             android:hardwareAccelerated="true"
@@ -208,4 +214,3 @@
         </service>
     </application>
 </manifest>
- 
