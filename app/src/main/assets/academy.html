@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Jarvis Academy</title>
+<style>
+:root{--cy:#00e5ff;--cy2:#4db6c4;--bg:#02070d;--am:#ffb74d;--rd:#ff5252;--gn:#3dffa0}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:#cdf3ff;font-family:ui-monospace,Menlo,Consolas,"Courier New",monospace;font-size:14px}
+body{background:radial-gradient(ellipse at 50% 0%,#0b2a40 0%,#04101c 50%,#010509 100%)}
+#app{display:flex;flex-direction:column;height:100%}
+#head{flex:0 0 auto;padding:14px 16px 8px;text-align:center;border-bottom:1px solid rgba(0,229,255,.25)}
+#head h1{margin:0;font-size:15px;letter-spacing:.35em;color:var(--cy);text-shadow:0 0 8px var(--cy);font-weight:normal}
+#head small{display:block;color:var(--cy2);font-size:10px;letter-spacing:.2em;margin-top:3px}
+#main{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;padding:14px 16px 24px;-webkit-overflow-scrolling:touch}
+#nav{flex:0 0 auto;display:flex;border-top:1px solid rgba(0,229,255,.35);background:#03101b}
+#nav button{flex:1;background:none;border:0;border-top:2px solid transparent;color:var(--cy2);font:inherit;font-size:11px;letter-spacing:.12em;padding:13px 2px}
+#nav button.on{color:#fff;border-top-color:var(--cy);text-shadow:0 0 6px var(--cy)}
+.card{background:rgba(2,16,28,.7);border:1px solid rgba(0,229,255,.3);border-radius:6px;padding:12px 14px;margin:0 0 12px}
+.card h3{margin:0 0 6px;color:var(--cy);font-size:12px;letter-spacing:.2em;font-weight:normal}
+.k{color:var(--cy2);font-size:10px;letter-spacing:.15em}
+.big{font-size:20px;color:#fff;text-shadow:0 0 6px rgba(0,229,255,.6)}
+.btn{display:block;width:100%;background:rgba(0,229,255,.18);color:#fff;border:1px solid var(--cy);border-radius:5px;padding:13px 12px;font:inherit;font-size:13px;letter-spacing:.12em;margin:8px 0;box-shadow:0 0 10px rgba(0,229,255,.25)}
+.btn.ghost{background:rgba(0,40,60,.6);color:var(--cy);box-shadow:none;border-color:rgba(0,229,255,.4)}
+.btn.small{display:inline-block;width:auto;padding:8px 12px;font-size:11px;margin:4px 6px 4px 0}
+.row{display:flex;gap:10px;align-items:center}
+.ring{width:84px;height:84px;flex:0 0 84px;position:relative}
+.ring svg{width:84px;height:84px}
+.ring span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px}
+.chip{display:inline-block;border:1px solid rgba(0,229,255,.4);color:var(--cy);border-radius:12px;padding:3px 9px;font-size:10px;margin:2px 4px 2px 0}
+.bar{height:6px;background:rgba(0,229,255,.15);border-radius:3px;margin:8px 0 14px}
+.bar i{display:block;height:100%;background:var(--cy);border-radius:3px;box-shadow:0 0 8px var(--cy)}
+.txt{line-height:1.6;margin:8px 0}
+.num{display:flex;gap:10px;margin:10px 0;line-height:1.55}.num b{color:var(--cy);flex:0 0 18px}
+.formula{border:1px dashed var(--cy);border-radius:5px;padding:12px;margin:12px 0;color:#fff;font-size:15px;text-align:center;line-height:1.5;background:rgba(0,229,255,.06)}
+.q{font-size:15px;line-height:1.5;color:#fff;margin:6px 0 10px}
+.opt{display:block;width:100%;text-align:left;background:rgba(0,40,60,.65);color:#cdf3ff;border:1px solid rgba(0,229,255,.35);border-radius:5px;padding:12px;margin:8px 0;font:inherit;font-size:13px;line-height:1.4}
+.opt.right{border-color:var(--gn);background:rgba(61,255,160,.14);color:#fff}
+.opt.wrong{border-color:var(--rd);background:rgba(255,82,82,.14);color:#fff}
+.why{margin:10px 0;padding:10px;border-left:3px solid var(--cy);background:rgba(0,229,255,.07);line-height:1.5}
+.good{color:var(--gn)}.bad{color:var(--rd)}.amb{color:var(--am)}
+.rm{border-left:2px solid rgba(0,229,255,.35);margin:0 0 4px 8px;padding:0 0 12px 14px;position:relative}
+.rm:before{content:"";position:absolute;left:-7px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--bg);border:2px solid var(--cy2)}
+.rm.cur:before{background:var(--cy);box-shadow:0 0 10px var(--cy)}.rm.done:before{background:var(--gn);border-color:var(--gn)}
+.les{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid rgba(0,229,255,.12);color:#cdf3ff}
+.les b{color:#fff;font-weight:normal}
+input[type=text],input[type=range]{width:100%;font:inherit}
+input[type=text]{background:rgba(0,40,60,.7);color:#fff;border:1px solid var(--cy);border-radius:5px;padding:12px;font-size:15px}
+input[type=range]{accent-color:#00e5ff}
+.hint{color:var(--cy2);line-height:1.6;font-size:12px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.top button{background:none;border:1px solid rgba(0,229,255,.4);color:var(--cy);border-radius:5px;padding:7px 11px;font:inherit}
+.top div{flex:1;color:#fff;font-size:13px}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="head"><h1>JARVIS ACADEMY</h1><small id="sub">YOUR PATH TO ROCKET ENGINEERING</small></div>
+ <div id="main"></div>
+ <div id="nav">
+  <button data-v="home" class="on">TODAY</button>
+  <button data-v="roadmap">ROADMAP</button>
+  <button data-v="practice">PRACTICE</button>
+  <button data-v="me">ME</button>
+ </div>
+</div>
+<script src="academy_data_a.js"></script>
+<script src="academy_data_b.js"></script>
+<script>
+(function () {
+'use strict';
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function callA(name, arg) { try { if (typeof Android === 'undefined') return null; return arg === undefined ? Android[name]() : Android[name](arg); } catch (e) { return null; } }
+function parse(s) { try { return JSON.parse(s); } catch (e) { return null; } }
+var main = $('main');
+
+var A = window.ACADEMY;
+if (!A || !A.lessons || !A.lessons.length || !A.phases) {
+  main.innerHTML = '<div class="card"><h3>LESSONS NOT FOUND</h3><div class="txt">The lesson files (academy_data_a.js and academy_data_b.js) are missing or were cut short when they were uploaded. Upload them again into app/src/main/assets and check that each file ends properly.</div></div>';
+  return;
+}
+var LESSONS = A.lessons;
+
+// ---------- Progress ----------
+function dayStr(d) { d = d || new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function blank() { return { v: 1, name: '', goal_min: 25, done: {}, missed: [], streak: 0, last_day: '', xp: 0, minutes: 0, started: dayStr() }; }
+var P = parse(callA('loadAcademy') || '') || blank();
+['done', 'missed'].forEach(function (k) { if (!P[k]) P[k] = (k === 'done' ? {} : []); });
+function lessonById(id) { for (var i = 0; i < LESSONS.length; i++) if (LESSONS[i].id === id) return LESSONS[i]; return null; }
+function nextLesson() { for (var i = 0; i < LESSONS.length; i++) if (!P.done[LESSONS[i].id]) return LESSONS[i]; return null; }
+function doneCount() { var n = 0; LESSONS.forEach(function (l) { if (P.done[l.id]) n++; }); return n; }
+function save() {
+  var nx = nextLesson();
+  P.current = nx ? nx.id : ''; P.current_title = nx ? nx.title : ''; P.done_count = doneCount(); P.total = LESSONS.length;
+  callA('saveAcademy', JSON.stringify(P));
+}
+function touchStreak() {
+  var t = dayStr();
+  if (P.last_day === t) return;
+  var y = new Date(); y.setDate(y.getDate() - 1);
+  P.streak = (P.last_day === dayStr(y)) ? (P.streak || 0) + 1 : 1;
+  P.last_day = t;
+}
+function speak(text) { callA('speak', String(text).slice(0, 900)); }
+function stopSpeak() { callA('stopSpeaking'); }
+
+// ---------- Navigation ----------
+var view = 'home', arg = null, stack = [];
+function setNav(v) { var b = $('nav').children; for (var i = 0; i < b.length; i++) b[i].classList.toggle('on', b[i].getAttribute('data-v') === v); }
+function go(v, a, keep) {
+  stopSpeak(); if (!keep) stack = [];
+  view = v; arg = a || null; setNav(['home', 'roadmap', 'practice', 'me'].indexOf(v) >= 0 ? v : (v === 'lesson' || v === 'quiz' ? '' : v));
+  main.scrollTop = 0; render();
+}
+var navBtns = $('nav').children;
+for (var ni = 0; ni < navBtns.length; ni++) (function (b) { b.addEventListener('click', function () { go(b.getAttribute('data-v')); }); })(navBtns[ni]);
+
+function greeting() { var h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; }
+function phaseOf(id) { for (var i = 0; i < A.phases.length; i++) if (A.phases[i].id === id) return A.phases[i]; return null; }
+
+function ringSvg(frac) {
+  var c = 2 * Math.PI * 34, on = Math.max(0, Math.min(1, frac)) * c;
+  return '<svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" fill="none" stroke="rgba(0,229,255,.18)" stroke-width="7"/><circle cx="40" cy="40" r="34" fill="none" stroke="#00e5ff" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + on.toFixed(1) + ' ' + c.toFixed(1) + '" transform="rotate(-90 40 40)"/></svg>';
+}
+
+// ---------- Views ----------
+function render() {
+  if (view === 'home') return renderHome();
+  if (view === 'roadmap') return renderRoadmap();
+  if (view === 'practice') return renderPractice();
+  if (view === 'me') return renderMe();
+  if (view === 'lesson') return renderLesson();
+  if (view === 'quiz') return renderQuizSession();
+}
+
+function renderHome() {
+  var nx = nextLesson(), n = doneCount(), html = '';
+  if (!P.name) {
+    html += '<div class="card"><h3>WELCOME</h3><div class="txt">I am Jarvis, and I will teach you how rockets work, step by step. What should I call you?</div><input type="text" id="nm" placeholder="Your name"><button class="btn" id="nmsave">SAVE</button></div>';
+  } else {
+    $('sub').textContent = greeting().toUpperCase() + ', ' + P.name.toUpperCase();
+  }
+  html += '<div class="card"><div class="row"><div class="ring">' + ringSvg(n / LESSONS.length) + '<span>' + n + '/' + LESSONS.length + '</span></div><div><div class="k">LESSONS DONE</div><div class="big">' + Math.round(100 * n / LESSONS.length) + '%</div><div class="k" style="margin-top:6px">STREAK ' + (P.streak || 0) + ' DAY' + (P.streak === 1 ? '' : 'S') + '  ·  ' + (P.xp || 0) + ' XP</div></div></div></div>';
+  if (nx) {
+    var ph = phaseOf(nx.phase);
+    html += '<div class="card"><h3>TODAY: ' + esc(n === 0 ? 'START HERE' : 'NEXT LESSON') + '</h3><div class="big">' + esc(nx.title) + '</div><div style="margin:8px 0"><span class="chip">' + nx.minutes + ' MIN</span><span class="chip">' + esc(ph ? ph.name : '') + '</span></div><div class="hint">JEE link: ' + esc(nx.jee) + '</div><button class="btn" id="startl">' + (n === 0 ? 'START LESSON 1' : 'START LESSON') + '</button></div>';
+  } else {
+    html += '<div class="card"><h3>ALL LESSONS DONE</h3><div class="txt">You finished everything that is available. Use PRACTICE to keep your skills sharp. More lessons are coming.</div></div>';
+  }
+  if (P.missed.length) {
+    html += '<div class="card"><h3>REVIEW (' + P.missed.length + ')</h3><div class="hint">Questions you missed. Answer them right to clear them.</div><button class="btn ghost" id="rev">REVIEW NOW</button></div>';
+  }
+  html += '<div class="card"><h3>ASK JARVIS</h3><div class="hint">You can say: "Jarvis, explain Newton\'s third law", "quiz me", "I am stuck on this problem", or "review my design". Daily goal: ' + (P.goal_min || 25) + ' minutes.</div></div>';
+  main.innerHTML = html;
+  if ($('nmsave')) $('nmsave').onclick = function () { var v = $('nm').value.trim(); if (v) { P.name = v.slice(0, 30); save(); renderHome(); } };
+  if ($('startl')) $('startl').onclick = function () { go('lesson', { id: nx.id, step: 0 }); };
+  if ($('rev')) $('rev').onclick = function () { startReview(); };
+}
+
+function renderRoadmap() {
+  var html = '<div class="hint" style="margin-bottom:10px">Your path, step by step. The goal is to build real skill, one stage at a time.</div>';
+  var cur = nextLesson(), curPhase = cur ? cur.phase : '';
+  A.phases.forEach(function (ph) {
+    var ls = LESSONS.filter(function (l) { return l.phase === ph.id; });
+    var done = ls.filter(function (l) { return P.done[l.id]; }).length;
+    var cls = ls.length && done === ls.length ? 'done' : (ph.id === curPhase ? 'cur' : '');
+    html += '<div class="rm ' + cls + '"><div class="big" style="font-size:14px">' + esc(ph.id) + '  ·  ' + esc(ph.name) + '</div><div class="k">' + esc(ph.when) + '</div><div class="txt" style="margin:6px 0">' + esc(ph.goal) + '</div><div class="hint">' + esc(ph.pace) + '</div>';
+    if (ls.length) {
+      html += '<div class="bar"><i style="width:' + Math.round(100 * done / ls.length) + '%"></i></div>';
+      ls.forEach(function (l) { html += '<div class="les" data-l="' + l.id + '"><span><b>' + (P.done[l.id] ? '✓ ' : (cur && cur.id === l.id ? '● ' : '○ ')) + esc(l.title) + '</b></span><span class="k">' + l.minutes + ' MIN</span></div>'; });
+    } else if (ph.soon) {
+      html += '<div class="hint" style="margin-top:6px">Coming soon:<br>' + ph.soon.map(function (s) { return '· ' + esc(s); }).join('<br>') + '</div>';
+    }
+    html += '</div>';
+  });
+  main.innerHTML = html;
+  var rows = main.querySelectorAll('.les');
+  for (var i = 0; i < rows.length; i++) (function (r) { r.onclick = function () { go('lesson', { id: r.getAttribute('data-l'), step: 0 }, true); }; })(rows[i]);
+}
+
+function renderPractice() {
+  var doneIds = LESSONS.filter(function (l) { return P.done[l.id]; });
+  main.innerHTML = '<div class="card"><h3>QUIZ ME</h3><div class="hint">Up to five random questions from the lessons you finished' + (doneIds.length ? '' : ' (you have not finished any yet, so from all lessons)') + '.</div><button class="btn" id="qz">START QUIZ</button></div>' +
+    '<div class="card"><h3>REVIEW MISTAKES</h3><div class="hint">' + (P.missed.length ? P.missed.length + ' question(s) waiting.' : 'Nothing to review. Great.') + '</div>' + (P.missed.length ? '<button class="btn ghost" id="rv">REVIEW NOW</button>' : '') + '</div>';
+  $('qz').onclick = function () {
+    var pool = [], src = doneIds.length ? doneIds : LESSONS;
+    src.forEach(function (l) { l.quiz.forEach(function (q, i) { pool.push({ l: l.id, i: i, q: q }); }); });
+    pool.sort(function () { return Math.random() - 0.5; });
+    go('quiz', { items: pool.slice(0, 5), title: 'QUICK QUIZ', pos: 0, right: 0, kind: 'quick' }, true);
+  };
+  if ($('rv')) $('rv').onclick = startReview;
+}
+
+function startReview() {
+  var items = [];
+  P.missed.forEach(function (m) { var l = lessonById(m.l); if (l && l.quiz[m.q]) items.push({ l: l.id, i: m.q, q: l.quiz[m.q] }); });
+  if (!items.length) { P.missed = []; save(); go('home'); return; }
+  go('quiz', { items: items.slice(0, 8), title: 'REVIEW', pos: 0, right: 0, kind: 'review' }, true);
+}
+
+function renderMe() {
+  var total = 0, ok = 0;
+  LESSONS.forEach(function (l) { if (P.done[l.id]) { total += 3; ok += P.done[l.id].score || 0; } });
+  main.innerHTML = '<div class="card"><h3>YOU</h3><div class="k">NAME</div><input type="text" id="nm" value="' + esc(P.name) + '" placeholder="Your name"><div class="k" style="margin-top:12px">DAILY GOAL: <span id="gm">' + (P.goal_min || 25) + '</span> MINUTES</div><input type="range" id="goal" min="10" max="60" step="5" value="' + (P.goal_min || 25) + '"><button class="btn" id="mesave">SAVE</button></div>' +
+    '<div class="card"><h3>STATS</h3><div class="les"><span>Lessons done</span><b>' + doneCount() + ' of ' + LESSONS.length + '</b></div><div class="les"><span>Streak</span><b>' + (P.streak || 0) + ' days</b></div><div class="les"><span>XP</span><b>' + (P.xp || 0) + '</b></div><div class="les"><span>Quiz accuracy (finished lessons)</span><b>' + (total ? Math.round(100 * ok / total) + '%' : '-') + '</b></div><div class="les"><span>Minutes studied</span><b>' + (P.minutes || 0) + '</b></div></div>' +
+    '<div class="card"><h3>START OVER</h3><div class="hint">Erases your progress. Your name stays.</div><button class="btn ghost" id="reset">RESET PROGRESS</button></div>';
+  $('goal').oninput = function () { $('gm').textContent = $('goal').value; };
+  $('mesave').onclick = function () { P.name = $('nm').value.trim().slice(0, 30); P.goal_min = parseInt($('goal').value, 10); save(); $('sub').textContent = P.name ? (greeting().toUpperCase() + ', ' + P.name.toUpperCase()) : 'YOUR PATH TO ROCKET ENGINEERING'; $('mesave').textContent = 'SAVED ✓'; };
+  var armed = false;
+  $('reset').onclick = function () { if (!armed) { armed = true; $('reset').textContent = 'TAP AGAIN TO ERASE'; return; } var nm = P.name, g = P.goal_min; P = blank(); P.name = nm; P.goal_min = g; save(); go('home'); };
+}
+
+// ---------- Lesson ----------
+function buildSteps(l) {
+  var s = [{ t: 'story' }, { t: 'concept' }];
+  if (l.formula || l.example) s.push({ t: 'formula' });
+  s.push({ t: 'tryit' }); s.push({ t: 'quiz' }); s.push({ t: 'practice' }); s.push({ t: 'recap' });
+  return s;
+}
+function renderLesson() {
+  var l = lessonById(arg.id); if (!l) { go('home'); return; }
+  var steps = buildSteps(l), st = steps[arg.step], html = '';
+  var pct = Math.round(100 * arg.step / (steps.length - 1));
+  html += '<div class="top"><button id="bk">←</button><div>' + esc(l.id) + ' · ' + esc(l.title) + '</div></div><div class="bar"><i style="width:' + pct + '%"></i></div>';
+  var speakText = '';
+  if (st.t === 'story') {
+    html += '<div class="card"><h3>WHY THIS MATTERS</h3><div class="txt">' + esc(l.story) + '</div><div style="margin-top:8px"><span class="chip">' + l.minutes + ' MIN</span><span class="chip">JEE: ' + esc(l.jee) + '</span></div></div>'; speakText = l.story;
+  } else if (st.t === 'concept') {
+    html += '<div class="card"><h3>THE IDEAS</h3>' + l.concept.map(function (c, i) { return '<div class="num"><b>' + (i + 1) + '</b><span>' + esc(c) + '</span></div>'; }).join('') + '</div>'; speakText = l.concept.join(' ');
+  } else if (st.t === 'formula') {
+    html += '<div class="card"><h3>THE FORMULA</h3>' + (l.formula ? '<div class="formula">' + esc(l.formula) + '</div>' : '');
+    if (l.example) {
+      html += '<h3 style="margin-top:12px">WORKED EXAMPLE</h3><div class="q">' + esc(l.example.q) + '</div><div id="steps"></div><button class="btn ghost" id="more">SHOW NEXT STEP</button>';
+    }
+    html += '</div>'; speakText = (l.formula || '') + (l.example ? ' Example. ' + l.example.q : '');
+  } else if (st.t === 'tryit') {
+    html += '<div class="card"><h3>TRY IT YOURSELF</h3><div class="txt">' + esc(l.tryit.text) + '</div><button class="btn" id="lab">' + esc(l.tryit.label.toUpperCase()) + '</button><div class="hint">Come back here when you are done.</div></div>'; speakText = l.tryit.text;
+  } else if (st.t === 'quiz') {
+    go('quiz', { items: l.quiz.map(function (q, i) { return { l: l.id, i: i, q: q }; }), title: l.title, pos: 0, right: 0, kind: 'lesson', lesson: l.id }, true); return;
+  } else if (st.t === 'practice') {
+    html += '<div class="card"><h3>JEE-STYLE PRACTICE</h3><div class="hint">Try these on paper first. Then check.</div>' + l.practice.map(function (p, i) { return '<div style="margin:12px 0"><div class="q">' + (i + 1) + '. ' + esc(p.q) + '</div><button class="btn small ghost" data-h="' + i + '">HINT</button><button class="btn small ghost" data-a="' + i + '">ANSWER</button><div id="pa' + i + '"></div></div>'; }).join('') + '</div>';
+  } else if (st.t === 'recap') {
+    var first = !P.done[l.id] || P.done[l.id].fresh;
+    html += '<div class="card"><h3>LESSON COMPLETE</h3><div class="big">' + esc(l.title) + '</div><div class="txt">' + esc(l.recap) + '</div>' + (P.done[l.id] ? '<div class="good">Quiz score: ' + P.done[l.id].score + ' of 3. Streak: ' + (P.streak || 0) + ' day(s). XP: ' + (P.xp || 0) + '</div>' : '<div class="amb">Pass the quiz (2 of 3) to complete the lesson.</div>') + '</div>';
+    var nx = nextLesson();
+    html += (nx ? '<button class="btn" id="nxt">NEXT: ' + esc(nx.title.toUpperCase()) + '</button>' : '') + '<button class="btn ghost" id="hm">BACK TO TODAY</button>';
+  }
+  if (speakText) html += '<button class="btn small ghost" id="say">🔊 READ ALOUD</button>';
+  if (st.t !== 'recap') html += '<div class="row" style="margin-top:6px"><button class="btn ghost" id="prev" ' + (arg.step === 0 ? 'disabled style="opacity:.4"' : '') + '>BACK</button><button class="btn" id="next">NEXT</button></div>';
+  main.innerHTML = html; main.scrollTop = 0;
+  $('bk').onclick = function () { go('home'); };
+  if ($('say')) $('say').onclick = function () { speak(speakText); };
+  if ($('prev')) $('prev').onclick = function () { if (arg.step > 0) { arg.step--; render(); } };
+  if ($('next')) $('next').onclick = function () { arg.step++; render(); };
+  if ($('lab')) $('lab').onclick = function () { callA('openRocketLab'); };
+  if ($('more')) {
+    var shown = 0, box = $('steps');
+    $('more').onclick = function () {
+      if (shown < l.example.steps.length) { var d = document.createElement('div'); d.className = 'num'; d.innerHTML = '<b>' + (shown + 1) + '</b><span>' + esc(l.example.steps[shown]) + '</span>'; box.appendChild(d); shown++; }
+      if (shown >= l.example.steps.length) { $('more').textContent = 'ANSWER: ' + l.example.a; $('more').onclick = null; }
+    };
+  }
+  main.querySelectorAll('[data-h]').forEach(function (b) { b.onclick = function () { var i = b.getAttribute('data-h'); $('pa' + i).innerHTML = '<div class="why">Hint: ' + esc(l.practice[i].hint) + '</div>'; }; });
+  main.querySelectorAll('[data-a]').forEach(function (b) { b.onclick = function () { var i = b.getAttribute('data-a'); $('pa' + i).innerHTML = '<div class="why good">Answer: ' + esc(l.practice[i].a) + '</div>'; }; });
+  if ($('nxt')) $('nxt').onclick = function () { var n2 = nextLesson(); if (n2) go('lesson', { id: n2.id, step: 0 }); };
+  if ($('hm')) $('hm').onclick = function () { go('home'); };
+}
+
+// ---------- Quiz (lesson quiz, quick quiz and review) ----------
+function renderQuizSession() {
+  var S = arg, it = S.items[S.pos];
+  if (!it) { finishQuiz(); return; }
+  var q = it.q, html = '<div class="top"><button id="bk">←</button><div>' + esc(S.title) + ' · QUESTION ' + (S.pos + 1) + ' OF ' + S.items.length + '</div></div><div class="bar"><i style="width:' + Math.round(100 * S.pos / S.items.length) + '%"></i></div>';
+  html += '<div class="card"><div class="q">' + esc(q.q) + '</div>' + q.options.map(function (o, i) { return '<button class="opt" data-o="' + i + '">' + String.fromCharCode(65 + i) + '.  ' + esc(o) + '</button>'; }).join('') + '<div id="fb"></div></div>';
+  main.innerHTML = html; main.scrollTop = 0;
+  $('bk').onclick = function () { go(S.kind === 'lesson' ? 'home' : 'practice'); };
+  var locked = false;
+  main.querySelectorAll('.opt').forEach(function (b) {
+    b.onclick = function () {
+      if (locked) return; locked = true;
+      var pick = parseInt(b.getAttribute('data-o'), 10), ok = pick === q.answer;
+      main.querySelectorAll('.opt').forEach(function (x, i) { if (i === q.answer) x.classList.add('right'); else if (i === pick) x.classList.add('wrong'); });
+      if (ok) { S.right++; P.missed = P.missed.filter(function (m) { return !(m.l === it.l && m.q === it.i); }); }
+      else if (!P.missed.some(function (m) { return m.l === it.l && m.q === it.i; })) P.missed.push({ l: it.l, q: it.i });
+      $('fb').innerHTML = '<div class="why"><b class="' + (ok ? 'good' : 'bad') + '">' + (ok ? 'Correct.' : 'Not quite.') + '</b> ' + esc(q.why) + '</div><button class="btn" id="go">' + (S.pos + 1 >= S.items.length ? 'SEE RESULT' : 'NEXT QUESTION') + '</button>';
+      $('go').onclick = function () { S.pos++; render(); };
+      save();
+    };
+  });
+}
+function finishQuiz() {
+  var S = arg, n = S.items.length, html = '';
+  if (S.kind === 'lesson') {
+    var l = lessonById(S.lesson), pass = S.right >= 2;
+    if (pass) {
+      var was = !!P.done[l.id];
+      if (!was) { P.xp = (P.xp || 0) + 10 + 5 * S.right; P.minutes = (P.minutes || 0) + l.minutes; }
+      P.done[l.id] = { score: Math.max(S.right, (P.done[l.id] && P.done[l.id].score) || 0), at: dayStr() };
+      touchStreak(); save();
+    }
+    html = '<div class="card"><h3>QUIZ RESULT</h3><div class="big">' + S.right + ' OF ' + n + '</div><div class="txt ' + (pass ? 'good' : 'amb') + '">' + (pass ? 'Well done. You passed.' : 'Almost. Read the ideas once more, then try again. The questions you missed are saved for review.') + '</div></div>';
+    html += pass ? '<button class="btn" id="cont">CONTINUE: JEE PRACTICE</button>' : '<button class="btn" id="again">TRY THE QUIZ AGAIN</button><button class="btn ghost" id="reread">READ THE IDEAS AGAIN</button>';
+    main.innerHTML = html;
+    if ($('cont')) $('cont').onclick = function () { var steps = buildSteps(l); go('lesson', { id: l.id, step: steps.length - 2 }, true); };
+    if ($('again')) $('again').onclick = function () { go('quiz', { items: l.quiz.map(function (q, i) { return { l: l.id, i: i, q: q }; }), title: l.title, pos: 0, right: 0, kind: 'lesson', lesson: l.id }, true); };
+    if ($('reread')) $('reread').onclick = function () { go('lesson', { id: l.id, step: 1 }, true); };
+  } else {
+    touchStreak(); P.xp = (P.xp || 0) + 2 * S.right; save();
+    html = '<div class="card"><h3>' + esc(S.title) + ' DONE</h3><div class="big">' + S.right + ' OF ' + n + '</div><div class="txt">' + (S.right === n ? 'Perfect.' : 'Keep going. Missed questions stay in your review list until you get them right.') + '</div></div><button class="btn" id="hm">BACK TO TODAY</button>';
+    main.innerHTML = html; $('hm').onclick = function () { go('home'); };
+  }
+}
+
+// ---------- What Jarvis (voice) can call ----------
+window.academy = {
+  ready: true,
+  go: function (where) {
+    where = String(where || 'home');
+    if (where.indexOf('lesson:') === 0) { var l = lessonById(where.slice(7).toUpperCase()); if (l) { go('lesson', { id: l.id, step: 0 }); return; } where = 'today'; }
+    if (where === 'today' || where === 'home' || where === 'next') {
+      var nx = nextLesson();
+      if (where === 'next' && nx) { go('lesson', { id: nx.id, step: 0 }); return; }
+      go('home'); return;
+    }
+    if (where === 'quiz') { go('practice'); setTimeout(function () { var b = $('qz'); if (b) b.click(); }, 50); return; }
+    if (where === 'review') { startReview(); return; }
+    go(['roadmap', 'practice', 'me'].indexOf(where) >= 0 ? where : 'home');
+  },
+  back: function () {
+    if (view === 'home') return false;
+    if (view === 'quiz' && arg && arg.kind === 'lesson') { go('home'); return true; }
+    go('home'); return true;
+  }
+};
+
+save();
+render();
+})();
+</script>
+</body>
+</html>
