@@ -144,6 +144,7 @@ phone - control the phone. Extra fields: "setting" and "value".
 message - send a text message to a person on WhatsApp or Instagram. Extra fields: "app" ("whatsapp" or "instagram"; use "whatsapp" if the user did not say), "contact" (the name or nickname exactly as the user said it, in English letters) and "text" (the message, as the user said it, in English letters).
   Nothing is sent yet. Your "say" must read the message back and ask for confirmation, for example: "Messaging Rahul on WhatsApp: I will be late. Say yes to confirm." The app sends it only after the user says yes.
 academy - open the Academy, the learning screens for the student: lessons, roadmap, quiz, review of mistakes and progress. Use it when he asks to start or continue a lesson, see the roadmap, be quizzed, review mistakes or see his progress. Extra field: "go": "today", "next" (start the next lesson), "roadmap", "quiz", "review", "me" or "lesson:A3" (a specific lesson by its id). In "say", give a short, encouraging acknowledgement. Do NOT use it when he just asks you to explain something: answer that yourself, like a tutor.
+sandbox - write and run a program on the phone (files, calculations, images, downloading files). Use it when the user asks to write code or a script, make a file, or use the sandbox. Extra field: "task" (what the program should do, in one or two sentences; empty to just open the sandbox). The user reads the code and taps RUN himself. In "say", give a short acknowledgement like "Writing it now, boss."
 rocket - the 3D Rocket Lab: design and show a model rocket (it opens a 3D screen the user can rotate), with flight height, speed and stability for a ready-made commercial motor. Use it for any request about the rocket design or the 3D view: changing parts ("longer nose", "add a fourth fin", "paint it blue"), asking for the apogee or stability, choosing a motor, or view commands. Extra fields, only the ones the user said (convert to millimetres and grams, and give the NEW full value, not the change): "diameter_mm", "length_mm" (whole rocket), "nose_mm", "nose_shape" ("ogive", "conical", "elliptical" or "parabolic"), "fins" (3 to 6), "root_mm", "tip_mm", "span_mm", "sweep_mm", "mass_g" (rocket without the motor), "cg_mm" (balance point from the nose tip), "motor" ("C6", "B6", "D12" and so on, or "all" to find the best motors), "rod_mm", "color" and "accent_color" (a color name or hex), "parachute" and "launch_lug" (true or false) and "view" ("launch", "explode", "assemble", "holo", "solid", "zoom_in", "zoom_out", "reset", "front", "side", "top" or "rotate"). What is not said keeps the previous design. In "say", give a short acknowledgement like "On it, boss."
 agent - do a task on the phone screen like a person: open apps, tap, search, type, scroll. Use it for multi-step requests such as "open YouTube, search Mr Beast and subscribe to his channel", "turn off Bluetooth in settings", "like the first video". Extra field: "goal" (the whole task in one sentence). In "say", give a short acknowledgement like "On it, boss."
 read - tell the user what they received or what is on the screen. Extra fields: "source" ("notifications" for messages and alerts the user received, or "screen" for what is on the screen right now) and "question" (what the user wants to know, for example "What was the last message from Rahul?"). In "say", give a short acknowledgement like "Let me check, boss."
@@ -722,6 +723,16 @@ If the user asks for something you cannot do on the phone (like subscribing to a
                                         extra = "Sorry, I could not open the Academy."
                                     }
                                 }
+                                "sandbox" -> {
+                                    try {
+                                        val i = Intent(ctx, SandboxActivity::class.java)
+                                        i.putExtra("task", reply.optString("task"))
+                                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                        launch(i)
+                                    } catch (e: Exception) {
+                                        extra = "Sorry, I could not open the sandbox."
+                                    }
+                                }
                                 "rocket" -> {
                                     try {
                                         val ans = RocketLab.answer(ctx, reply)
@@ -962,7 +973,7 @@ If the user asks for something you cannot do on the phone (like subscribing to a
 
     private fun runAction(action: String, o: JSONObject) {
         if (action == "answer" || action == "message" || action == "schedule" ||
-            action == "read" || action == "agent" || action == "power" || action == "rocket" || action == "academy"
+            action == "read" || action == "agent" || action == "power" || action == "rocket" || action == "academy" || action == "sandbox"
         ) return
         onUi {
             val env = CmdEnv(ctx, launch, askPermissions)
