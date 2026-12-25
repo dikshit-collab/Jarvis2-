@@ -193,6 +193,10 @@ class SettingsActivity : Activity() {
             buildRows()
         }
 
+        addRow("SANDBOX (CODE AND FILES)", "OPEN") {
+            startActivity(Intent(this, SandboxActivity::class.java))
+        }
+
         addRow("DESIGN LAB (ROCKETS)", "OPEN") {
             startActivity(Intent(this, RocketActivity::class.java))
         }
