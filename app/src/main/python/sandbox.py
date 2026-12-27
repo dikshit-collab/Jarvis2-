@@ -1,11 +1,16 @@
 # Jarvis Sandbox: runs a script from the workspace folder, on the phone.
+import hashlib
+import importlib.util
 import io
+import json
 import os
+import re
 import runpy
 import shutil
 import sys
 import traceback
 import urllib.request
+import zipfile
 
 
 def _inside(workspace, name):
@@ -46,6 +51,58 @@ def _fetch(workspace, url, name=None):
     return path
 
 
+def _install(site, name, seen=None):
+    """Installs a pure-Python package from PyPI. Packages with C code cannot be installed on the phone."""
+    seen = set() if seen is None else seen
+    key = re.sub(r"[-_.]+", "-", name).lower()
+    if key in seen:
+        return
+    seen.add(key)
+    if importlib.util.find_spec(key.replace("-", "_")) is not None:
+        print(f"{key} is already available", flush=True)
+        return
+    print(f"installing {key}", flush=True)
+    with urllib.request.urlopen(f"https://pypi.org/pypi/{key}/json", timeout=60) as r:
+        data = json.load(r)
+    wheel = next((f for f in data["urls"] if f["filename"].endswith("py3-none-any.whl")), None)
+    if wheel is None:
+        raise OSError(f"{key} needs compiled code, so it cannot be installed on the phone")
+    os.makedirs(site, exist_ok=True)
+    path = os.path.join(site, wheel["filename"])
+    urllib.request.urlretrieve(wheel["url"], path)
+    with open(path, "rb") as f:
+        if hashlib.sha256(f.read()).hexdigest() != wheel["digests"]["sha256"]:
+            raise OSError("the package download was damaged, try again")
+    with zipfile.ZipFile(path) as z:
+        z.extractall(site)
+    os.remove(path)
+    importlib.invalidate_caches()
+    for need in data["info"].get("requires_dist") or []:
+        if ";" not in need:
+            _install(site, re.match(r"[A-Za-z0-9_.-]+", need).group(0), seen)
+    print(f"installed {key}", flush=True)
+
+
+def _render(workspace, name, frames, total, fps, width, height):
+    """Draws frames with make(i) -> PIL image and saves them as an MP4."""
+    from java import jclass
+    path = _inside(workspace, name)
+    width, height = width // 2 * 2, height // 2 * 2
+    video = jclass("com.jarvis.app.VideoWriter")(path, width, height, fps)
+    shown = -1
+    for i in range(total):
+        image = frames(i).convert("RGB")
+        if image.size != (width, height):
+            image = image.resize((width, height))
+        video.addFrame(image.tobytes())
+        percent = (i + 1) * 100 // total
+        if percent != shown:
+            shown = percent
+            print(f"rendering video: {percent}%", flush=True)
+    video.close()
+    print(f"saved {name}", flush=True)
+
+
 def _with_log(log_path, job):
     old = sys.stdout, sys.stderr, sys.stdin
     with open(log_path, "w", encoding="utf-8", buffering=1) as log:
@@ -65,8 +122,13 @@ def _with_log(log_path, job):
             sys.stdout, sys.stderr, sys.stdin = old
 
 
-def run(workspace, filename, log_path):
+def run(workspace, filename, log_path, site, skills):
     def job():
+        os.environ["SKILLS_DIR"] = skills
+        folders = [os.path.join(skills, d) for d in os.listdir(skills)] if os.path.isdir(skills) else []
+        for folder in [site] + folders + [os.path.join(f, "scripts") for f in folders]:
+            if folder not in sys.path:
+                sys.path.append(folder)
         path = _inside(workspace, filename)
         os.chdir(workspace)
         if workspace not in sys.path:
@@ -76,7 +138,11 @@ def run(workspace, filename, log_path):
             if str(getattr(mod, "__file__", "") or "").startswith(workspace):
                 del sys.modules[key]
         runpy.run_path(path, run_name="__main__", init_globals={
-            "download": lambda url, name=None: _fetch(workspace, url, name)})
+            "download": lambda url, name=None: _fetch(workspace, url, name),
+            "install": lambda name: _install(site, name),
+            "render_video": lambda name, make_frame, total, fps=24, width=854, height=480:
+                _render(workspace, name, make_frame, total, fps, width, height),
+            "progress": lambda percent, text="working": print(f"{text}: {int(percent)}%", flush=True)})
     return _with_log(log_path, job)
 
 
