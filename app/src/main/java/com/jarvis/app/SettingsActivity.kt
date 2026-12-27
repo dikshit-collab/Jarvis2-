@@ -197,6 +197,10 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, SandboxActivity::class.java))
         }
 
+        addRow("SKILLS (FOR SANDBOX)", "OPEN") {
+            startActivity(Intent(this, SandboxActivity::class.java).putExtra("tab", "skills"))
+        }
+
         addRow("DESIGN LAB (ROCKETS)", "OPEN") {
             startActivity(Intent(this, RocketActivity::class.java))
         }
