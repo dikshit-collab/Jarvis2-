@@ -103,6 +103,21 @@ def _render(workspace, name, frames, total, fps, width, height):
     print(f"saved {name}", flush=True)
 
 
+def _video_frame(workspace, name, seconds):
+    from java import jclass
+    from PIL import Image
+    reader = jclass("android.media.MediaMetadataRetriever")()
+    reader.setDataSource(_inside(workspace, name))
+    bitmap = reader.getFrameAtTime(int(seconds * 1_000_000))
+    if bitmap is None:
+        reader.release()
+        raise ValueError("no frame at that time")
+    stream = jclass("java.io.ByteArrayOutputStream")()
+    bitmap.compress(jclass("android.graphics.Bitmap$CompressFormat").PNG, 100, stream)
+    reader.release()
+    return Image.open(io.BytesIO(bytes(stream.toByteArray()))).convert("RGB")
+
+
 def _with_log(log_path, job):
     old = sys.stdout, sys.stderr, sys.stdin
     with open(log_path, "w", encoding="utf-8", buffering=1) as log:
@@ -142,6 +157,7 @@ def run(workspace, filename, log_path, site, skills):
             "install": lambda name: _install(site, name),
             "render_video": lambda name, make_frame, total, fps=24, width=854, height=480:
                 _render(workspace, name, make_frame, total, fps, width, height),
+            "video_frame": lambda name, seconds: _video_frame(workspace, name, seconds),
             "progress": lambda percent, text="working": print(f"{text}: {int(percent)}%", flush=True)})
     return _with_log(log_path, job)
 
