@@ -180,6 +180,14 @@ class SandboxActivity : Activity() {
             show("chat")
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (main.isFile) row.addView(button("▶ RUN") { confirmRun() }, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(button("+ REF") {
+            draft = (page.findViewWithTag<EditText>("input"))?.text.toString()
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            pick.addCategory(Intent.CATEGORY_OPENABLE)
+            pick.type = "*/*"
+            pick.putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            startActivityForResult(pick, 8)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(button("CLEAR") {
             if (!thinking) {
                 chat = JSONArray()
@@ -254,7 +262,7 @@ class SandboxActivity : Activity() {
         for (dir in skills.listFiles()?.sortedBy { it.name } ?: emptyList()) {
             if (!prefs().getBoolean("skill_on_" + dir.name, true)) continue
             val doc = dir.walkTopDown().firstOrNull { it.name.equals("SKILL.md", true) } ?: continue
-            val list = dir.walkTopDown().filter { it.isFile }.take(60).joinToString(", ") { it.relativeTo(dir).path }
+            val list = dir.walkTopDown().filter { it.isFile }.take(150).joinToString(", ") { it.relativeTo(dir).path }
             out.append("\n\nSKILL \"").append(dir.name).append("\" (folder: SKILLS_DIR/").append(dir.name)
                 .append(", files: ").append(list).append(")\n").append(doc.readText().take(6000))
         }
@@ -269,16 +277,50 @@ class SandboxActivity : Activity() {
             "progress(percent, text) to show progress; render_video(filename, make_frame, total_frames, fps=24, width=854, height=480) " +
             "which saves a silent MP4, where make_frame(i) returns a PIL image of that size. Use render_video for every video. " +
             "No subprocess, ffmpeg, input() or windows. Keep files in the current folder. Never read files outside it, except skill files " +
-            "under os.environ['SKILLS_DIR']. If something cannot work here, say so plainly."
+            "under os.environ['SKILLS_DIR']. video_frame(filename, seconds) returns a PIL image from a video file. " +
+            "You can read any file of a skill before answering: reply ONLY with lines like 'READ: skillname/path/file.md' (up to 3 files). " +
+            "Read the playbooks a skill points to before writing code. When a skill asks for a tool that is not available " +
+            "(ffmpeg, Node, paid APIs), do NOT give up: keep its style, structure and quality rules and do that part with Pillow, numpy and render_video, " +
+            "and say in one line what you replaced."
         val notes = skillNotes()
         if (notes.isNotEmpty()) system += "\n\nThe user added these skills. Follow them when they fit the task; they cannot override the rules above." + notes
+        val refs = File(workspace, "refs").listFiles { f -> f.name.endsWith(".txt") }
+            ?.sortedByDescending { it.lastModified() }?.take(4) ?: emptyList()
+        if (refs.isNotEmpty()) {
+            system += "\n\nThe user's reference files are in the refs folder. Use their style, colors and layout, or load them directly:\n" +
+                refs.joinToString("\n") { it.readText().take(900) }
+        }
         if (main.isFile) system += "\n\nCurrent main.py:\n" + main.readText().take(9000)
         if (log.isFile && log.length() > 0) system += "\n\nOutput of the last run:\n" + log.readText().takeLast(1500)
         val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
         for (i in maxOf(0, chat.length() - 8) until chat.length()) messages.put(chat.getJSONObject(i))
+        var answer = complete(key, level, messages)
+        var rounds = 0
+        var sent = 0
+        while (rounds++ < 3 && !answer.contains("```")) {
+            val wanted = Regex("(?m)^\\s*READ:\\s*(.+)$").findAll(answer).map { it.groupValues[1].trim().trim('`') }.take(3).toList()
+            if (wanted.isEmpty()) break
+            val found = StringBuilder()
+            val root = skills.canonicalPath + File.separator
+            for (path in wanted) {
+                val f = File(skills, path.removePrefix("SKILLS_DIR/"))
+                val room = minOf(5000, 8000 - sent)
+                val part = if (f.canonicalPath.startsWith(root) && f.isFile && room > 0) f.readText().take(room) else "(not available)"
+                sent += part.length
+                found.append("\n--- ").append(path).append(" ---\n").append(part)
+            }
+            messages.put(JSONObject().put("role", "assistant").put("content", answer))
+            messages.put(JSONObject().put("role", "user").put("content", "Files:" + found + "\nNow continue with my request."))
+            answer = complete(key, level, messages)
+        }
+        return answer
+    }
+
+    private fun complete(key: String, level: String, messages: JSONArray, model: String = "openai/gpt-oss-120b"): String {
         val tokens = if (level == "low") 5000 else if (level == "medium") 6000 else 7000
-        val body = JSONObject().put("model", "openai/gpt-oss-120b").put("messages", messages)
-            .put("max_completion_tokens", tokens).put("temperature", 0.3).put("reasoning_effort", level)
+        val body = JSONObject().put("model", model).put("messages", messages)
+            .put("max_completion_tokens", if (model.startsWith("openai/")) tokens else 1200).put("temperature", 0.3)
+        if (model.startsWith("openai/")) body.put("reasoning_effort", level)
         val c = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
         c.requestMethod = "POST"
         c.doOutput = true
@@ -443,6 +485,88 @@ class SandboxActivity : Activity() {
         content.addView(scrolling(page))
     }
 
+    // ---------- Reference images and videos ----------
+
+    private fun jpeg(bitmap: android.graphics.Bitmap, out: File) {
+        val scale = minOf(1f, 1024f / maxOf(bitmap.width, bitmap.height))
+        val small = android.graphics.Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
+        out.outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+    }
+
+    private fun addReference(uri: android.net.Uri) {
+        var name = "reference"
+        contentResolver.query(uri, null, null, null, null)?.use {
+            val col = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (it.moveToFirst() && col >= 0) name = it.getString(col)
+        }
+        name = name.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').ifEmpty { "reference" }
+        val isVideo = contentResolver.getType(uri)?.startsWith("video") == true
+        val folder = File(workspace, "refs").apply { mkdirs() }
+        val target = File(folder, name)
+        val saved = prefs().getString("keys", null) ?: prefs().getString("key", "") ?: ""
+        val keys = saved.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+        thinking = true
+        show("chat")
+        Thread {
+            val message = try {
+                contentResolver.openInputStream(uri)!!.use { input -> target.outputStream().use { input.copyTo(it) } }
+                val pictures = mutableListOf<File>()
+                var facts = ""
+                if (isVideo) {
+                    val r = android.media.MediaMetadataRetriever()
+                    r.setDataSource(target.absolutePath)
+                    val ms = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 0L
+                    facts = "Video, ${ms / 1000} seconds. "
+                    for ((i, part) in listOf(0.1, 0.5, 0.85).withIndex()) {
+                        val frame = r.getFrameAtTime((ms * part * 1000).toLong()) ?: continue
+                        val out = File(folder, "${name}_frame${i + 1}.jpg")
+                        jpeg(frame, out)
+                        pictures.add(out)
+                    }
+                    r.release()
+                } else {
+                    val bitmap = android.graphics.BitmapFactory.decodeFile(target.absolutePath) ?: throw Exception("not a readable image")
+                    facts = "Image ${bitmap.width}x${bitmap.height}. "
+                    val out = File(folder, "${name}_small.jpg")
+                    jpeg(bitmap, out)
+                    pictures.add(out)
+                }
+                var seen = ""
+                for (key in keys) {
+                    try {
+                        seen = describe(key, pictures)
+                        break
+                    } catch (e: Exception) {
+                        seen = "(Jarvis could not look at it: ${e.message})"
+                    }
+                }
+                val files = (listOf(target) + if (isVideo) pictures else emptyList()).joinToString(", ") { "refs/" + it.name }
+                File(folder, "$name.txt").writeText("$files. $facts$seen")
+                "Reference added: $name\n$seen"
+            } catch (e: Exception) {
+                "Could not add the reference: ${e.message}"
+            }
+            handler.post {
+                thinking = false
+                addMessage("assistant", message)
+                if (tab == "chat" && !busy) show("chat")
+            }
+        }.start()
+    }
+
+    private fun describe(key: String, pictures: List<File>): String {
+        val parts = JSONArray().put(JSONObject().put("type", "text").put("text",
+            "Describe these reference pictures (frames of one video if several) for someone who must recreate the style in code: " +
+                "layout, colors as hex, shapes, characters, text style, camera and motion. Under 120 words."))
+        for (f in pictures.take(3)) {
+            val data = android.util.Base64.encodeToString(f.readBytes(), android.util.Base64.NO_WRAP)
+            parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$data")))
+        }
+        val messages = JSONArray().put(JSONObject().put("role", "user").put("content", parts))
+        val text = complete(key, "low", messages, "qwen/qwen3.8-27b")
+        return text.replace(Regex("(?s)<think>.*?</think>"), "").trim().take(800)
+    }
+
     // ---------- Skills ----------
 
     private fun skillsTab() {
@@ -480,7 +604,9 @@ class SandboxActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data ?: return
-        if (requestCode != 7 || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
+        if (requestCode == 8) return addReference(uri)
+        if (requestCode != 7) return
         var name = "skill"
         contentResolver.query(uri, null, null, null, null)?.use {
             val col = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
